@@ -1,5 +1,6 @@
 use iced::widget::{button, container, row, scrollable, text, text_editor, Row};
 use iced::{Element, Length};
+use crate::highlight::{self, ErrorHighlighter, ErrorHighlighterSettings};
 use crate::theme;
 use crate::editor::{DocumentTab, EditorPane};
 use crate::app::Message;
@@ -197,13 +198,18 @@ impl EditorManager {
                     .size(15)
                     .height(Length::Shrink)
                     .wrapping(iced::widget::text::Wrapping::None)
-                    .highlight(
-                        tab.path
-                            .as_deref()
-                            .and_then(|p| p.extension())
-                            .and_then(|e| e.to_str())
-                            .unwrap_or("rs"),
-                        iced::highlighter::Theme::Base16Ocean,
+                    .highlight_with::<ErrorHighlighter>(
+                        ErrorHighlighterSettings {
+                            inner: iced::highlighter::Settings {
+                                theme: iced::highlighter::Theme::Base16Ocean,
+                                token: tab.highlight_token(),
+                            },
+                            errors: merged_error_spans(
+                                &tab.analysis.error_spans,
+                                &tab.diagnostic_spans,
+                            ),
+                        },
+                        highlight::to_format,
                     )
             )
             .direction(iced::widget::scrollable::Direction::Both {
@@ -333,4 +339,28 @@ impl EditorManager {
             ),
         }
     }
+}
+
+fn merged_error_spans(
+    syntax_spans: &[Vec<std::ops::Range<usize>>],
+    diagnostic_spans: &[Vec<std::ops::Range<usize>>],
+) -> Vec<Vec<std::ops::Range<usize>>> {
+    let line_count = syntax_spans.len().max(diagnostic_spans.len());
+    let mut merged = Vec::with_capacity(line_count);
+
+    for line_index in 0..line_count {
+        let mut line = Vec::new();
+
+        if let Some(spans) = syntax_spans.get(line_index) {
+            line.extend(spans.iter().cloned());
+        }
+
+        if let Some(spans) = diagnostic_spans.get(line_index) {
+            line.extend(spans.iter().cloned());
+        }
+
+        merged.push(line);
+    }
+
+    merged
 }

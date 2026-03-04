@@ -2,6 +2,7 @@ mod app;
 mod components;
 mod editor;
 mod git_panel;
+mod highlight;
 mod lsp_client;
 mod palette;
 mod syntax;

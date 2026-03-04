@@ -15,34 +15,57 @@ pub struct LspPanelState {
     pub diagnostics: Vec<String>,
 }
 
-pub struct RustAnalyzerClient {
+pub struct LanguageServerClient {
     child: Child,
     stdin: ChildStdin,
     stdout: BufReader<ChildStdout>,
     next_id: u64,
     versions: HashMap<String, i32>,
+    published_diagnostics: HashMap<String, Vec<String>>,
+    kind: ServerKind,
     pub server_label: String,
     pub root_uri: String,
 }
 
-impl RustAnalyzerClient {
-    pub fn start(root: &Path) -> Result<(Self, LspPanelState), String> {
-        let mut child = Command::new("rust-analyzer")
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ServerKind {
+    Rust,
+    TypeScript,
+    Python,
+    Json,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct ServerConfig {
+    kind: ServerKind,
+    command: &'static str,
+    args: &'static [&'static str],
+    display_name: &'static str,
+    supports_pull_diagnostics: bool,
+}
+
+impl LanguageServerClient {
+    pub fn start(root: &Path, path: &Path) -> Result<(Self, LspPanelState), String> {
+        let config = config_for_path(path)
+            .ok_or_else(|| format!("No language server integration is configured for {}.", language_id(path)))?;
+
+        let mut child = Command::new(config.command)
+            .args(config.args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
-            .map_err(|error| format!("failed to spawn rust-analyzer: {error}"))?;
+            .map_err(|error| format!("failed to spawn {}: {error}", config.display_name))?;
 
         let stdin = child
             .stdin
             .take()
-            .ok_or_else(|| "rust-analyzer stdin pipe was unavailable".to_string())?;
+            .ok_or_else(|| format!("{} stdin pipe was unavailable", config.display_name))?;
 
         let stdout = child
             .stdout
             .take()
-            .ok_or_else(|| "rust-analyzer stdout pipe was unavailable".to_string())?;
+            .ok_or_else(|| format!("{} stdout pipe was unavailable", config.display_name))?;
 
         let root_uri = path_to_file_uri(root);
         let mut client = Self {
@@ -51,7 +74,9 @@ impl RustAnalyzerClient {
             stdout: BufReader::new(stdout),
             next_id: 1,
             versions: HashMap::new(),
-            server_label: "rust-analyzer".to_string(),
+            published_diagnostics: HashMap::new(),
+            kind: config.kind,
+            server_label: config.display_name.to_string(),
             root_uri,
         };
 
@@ -64,8 +89,8 @@ impl RustAnalyzerClient {
             "params": {
                 "processId": null,
                 "clientInfo": {
-                    "name": "ForgeCode v4",
-                    "version": "0.4.0"
+                    "name": "ForgeCode",
+                    "version": "0.6.0"
                 },
                 "rootUri": root_uri,
                 "capabilities": {
@@ -109,7 +134,7 @@ impl RustAnalyzerClient {
             connected: true,
             server_label: client.server_label.clone(),
             notes: vec![
-                format!("Connected to {}.", client.server_label),
+                format!("Connected to {} for {}.", client.server_label, client.kind.language_label()),
                 "Persistent stdio JSON-RPC session is live.".to_string(),
             ],
             hover_preview: Some(pretty_json(&response)),
@@ -123,6 +148,14 @@ impl RustAnalyzerClient {
     pub fn stop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
+    }
+
+    pub fn supports_path(&self, path: &Path) -> bool {
+        detect_server_kind(path) == Some(self.kind)
+    }
+
+    pub fn language_label(&self) -> &'static str {
+        self.kind.language_label()
     }
 
     pub fn sync_document(&mut self, path: &Path, text: &str) -> Result<i32, String> {
@@ -207,14 +240,40 @@ impl RustAnalyzerClient {
 
     pub fn diagnostics(&mut self, path: &Path, text: &str) -> Result<Vec<String>, String> {
         self.sync_document(path, text)?;
-        let response = self.send_request(
-            "textDocument/diagnostic",
-            json!({
-                "textDocument": { "uri": path_to_file_uri(path) }
-            }),
-        )?;
+        let uri = path_to_file_uri(path);
 
-        Ok(parse_diagnostics(&response))
+        if self.kind.supports_pull_diagnostics() {
+            let response = self.send_request(
+                "textDocument/diagnostic",
+                json!({
+                    "textDocument": { "uri": uri }
+                }),
+            )?;
+
+            let items = parse_diagnostics(&response);
+            if !items.is_empty() {
+                self.published_diagnostics.insert(uri, items.clone());
+            }
+            return Ok(items);
+        }
+
+        let _ = self.send_request(
+            "textDocument/documentSymbol",
+            json!({
+                "textDocument": { "uri": uri.clone() }
+            }),
+        );
+
+        Ok(self
+            .published_diagnostics
+            .get(&uri)
+            .cloned()
+            .unwrap_or_else(|| {
+                vec![format!(
+                    "{} has not published diagnostics for the focused document yet.",
+                    self.server_label
+                )]
+            }))
     }
 
     fn send_request(&mut self, method: &str, params: Value) -> Result<Value, String> {
@@ -233,7 +292,20 @@ impl RustAnalyzerClient {
             let message = self.read_message()?;
 
             if message.get("id").and_then(Value::as_u64) == Some(id) {
+                if let Some(error) = message.get("error") {
+                    return Err(format_rpc_error(error));
+                }
+
                 return Ok(message);
+            }
+
+            if message.get("method").is_some() && message.get("id").is_some() {
+                let request_id = message.get("id").cloned().unwrap_or(Value::Null);
+                self.write_message(&json!({
+                    "jsonrpc": "2.0",
+                    "id": request_id,
+                    "result": null
+                }))?;
             }
         }
     }
@@ -271,7 +343,7 @@ impl RustAnalyzerClient {
                 .map_err(|error| format!("failed reading LSP header: {error}"))?;
 
             if read == 0 {
-                return Err("rust-analyzer closed stdout".to_string());
+                return Err(format!("{} closed stdout", self.server_label));
             }
 
             let trimmed = line.trim_end_matches(['\r', '\n']);
@@ -298,24 +370,167 @@ impl RustAnalyzerClient {
             .read_exact(&mut body)
             .map_err(|error| format!("failed reading LSP body: {error}"))?;
 
-        serde_json::from_slice::<Value>(&body)
-            .map_err(|error| format!("invalid JSON-RPC payload: {error}"))
+        let message = serde_json::from_slice::<Value>(&body)
+            .map_err(|error| format!("invalid JSON-RPC payload: {error}"))?;
+        self.capture_message(&message);
+        Ok(message)
+    }
+
+    fn capture_message(&mut self, message: &Value) {
+        let Some("textDocument/publishDiagnostics") = message.get("method").and_then(Value::as_str) else {
+            return;
+        };
+
+        let Some(params) = message.get("params") else {
+            return;
+        };
+
+        let Some(uri) = params.get("uri").and_then(Value::as_str) else {
+            return;
+        };
+
+        let diagnostics = params
+            .get("diagnostics")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+
+        let mut lines = Vec::new();
+        for item in diagnostics.into_iter().take(16) {
+            let message = item
+                .get("message")
+                .and_then(Value::as_str)
+                .unwrap_or("diagnostic");
+
+            let severity = item
+                .get("severity")
+                .and_then(Value::as_u64)
+                .map(severity_label)
+                .unwrap_or("info");
+
+            let source = item.get("source").and_then(Value::as_str).unwrap_or("lsp");
+
+            let (line, col) = item
+                .get("range")
+                .and_then(|range| range.get("start"))
+                .map(range_start)
+                .unwrap_or((1, 1));
+
+            lines.push(format!("{source} {severity} at L{line}:C{col} - {message}"));
+        }
+
+        self.published_diagnostics.insert(uri.to_string(), lines);
     }
 }
 
 pub fn file_ready(path: &Path) -> bool {
-    path.extension()
-        .and_then(|ext| ext.to_str())
-        .map(|ext| ext.eq_ignore_ascii_case("rs"))
-        .unwrap_or(false)
+    detect_server_kind(path).is_some()
+}
+
+pub fn rust_file_ready(path: &Path) -> bool {
+    detect_server_kind(path) == Some(ServerKind::Rust)
+}
+
+pub fn server_label_for_path(path: &Path) -> Option<&'static str> {
+    config_for_path(path).map(|config| config.display_name)
+}
+
+pub fn language_name(path: &Path) -> Option<&'static str> {
+    detect_server_kind(path).map(ServerKind::language_label)
+}
+
+pub fn supported_language_list() -> &'static str {
+    "Rust, JavaScript/TypeScript, Python, and JSON"
 }
 
 pub fn enrich_with_fallback(panel: &mut LspPanelState, fallback_lines: &[String]) {
-    if panel.diagnostics.is_empty() {
+    if panel.diagnostics.is_empty() && !fallback_lines.is_empty() {
         panel
             .notes
-            .push("LSP diagnostics were empty; showing cargo check fallback.".to_string());
+            .push("LSP diagnostics were empty; showing fallback diagnostics.".to_string());
         panel.diagnostics = fallback_lines.to_vec();
+    }
+}
+
+fn detect_server_kind(path: &Path) -> Option<ServerKind> {
+    match path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .map(|ext| ext.to_ascii_lowercase())
+        .as_deref()
+    {
+        Some("rs") => Some(ServerKind::Rust),
+        Some("js" | "jsx" | "ts" | "tsx" | "mjs" | "cjs" | "mts" | "cts") => {
+            Some(ServerKind::TypeScript)
+        }
+        Some("py") => Some(ServerKind::Python),
+        Some("json") => Some(ServerKind::Json),
+        _ => None,
+    }
+}
+
+fn config_for_path(path: &Path) -> Option<ServerConfig> {
+    detect_server_kind(path).map(config_for_kind)
+}
+
+impl ServerKind {
+    fn language_label(self) -> &'static str {
+        match self {
+            Self::Rust => "Rust",
+            Self::TypeScript => "JavaScript/TypeScript",
+            Self::Python => "Python",
+            Self::Json => "JSON",
+        }
+    }
+
+    fn supports_pull_diagnostics(self) -> bool {
+        config_for_kind(self).supports_pull_diagnostics
+    }
+}
+
+fn config_for_kind(kind: ServerKind) -> ServerConfig {
+    match kind {
+        ServerKind::Rust => ServerConfig {
+            kind,
+            command: "rust-analyzer",
+            args: &[],
+            display_name: "rust-analyzer",
+            supports_pull_diagnostics: true,
+        },
+        ServerKind::TypeScript => ServerConfig {
+            kind,
+            command: "typescript-language-server",
+            args: &["--stdio"],
+            display_name: "typescript-language-server",
+            supports_pull_diagnostics: false,
+        },
+        ServerKind::Python => ServerConfig {
+            kind,
+            command: "pyright-langserver",
+            args: &["--stdio"],
+            display_name: "pyright-langserver",
+            supports_pull_diagnostics: false,
+        },
+        ServerKind::Json => ServerConfig {
+            kind,
+            command: "vscode-json-language-server",
+            args: &["--stdio"],
+            display_name: "vscode-json-language-server",
+            supports_pull_diagnostics: false,
+        },
+    }
+}
+
+fn format_rpc_error(error: &Value) -> String {
+    let message = error
+        .get("message")
+        .and_then(Value::as_str)
+        .unwrap_or("Unknown JSON-RPC error");
+
+    if let Some(code) = error.get("code").and_then(Value::as_i64) {
+        format!("{message} (code {code})")
+    } else {
+        message.to_string()
     }
 }
 
@@ -393,7 +608,7 @@ fn parse_definition(response: &Value) -> String {
 
 fn parse_diagnostics(response: &Value) -> Vec<String> {
     let Some(result) = response.get("result") else {
-        return vec!["No diagnostic result payload returned.".to_string()];
+        return Vec::new();
     };
 
     let items = result
@@ -403,7 +618,7 @@ fn parse_diagnostics(response: &Value) -> Vec<String> {
         .unwrap_or_default();
 
     if items.is_empty() {
-        return vec!["No LSP diagnostics for the focused document.".to_string()];
+        return Vec::new();
     }
 
     let mut out = Vec::new();
@@ -428,7 +643,7 @@ fn parse_diagnostics(response: &Value) -> Vec<String> {
             .map(range_start)
             .unwrap_or((1, 1));
 
-        out.push(format!("{source} {severity} at L{line}:C{col} — {message}"));
+        out.push(format!("{source} {severity} at L{line}:C{col} - {message}"));
     }
 
     out
@@ -471,14 +686,15 @@ fn language_id(path: &Path) -> &'static str {
     match path
         .extension()
         .and_then(|ext| ext.to_str())
-        .unwrap_or_default()
+        .map(|ext| ext.to_ascii_lowercase())
+        .as_deref()
     {
-        "rs" => "rust",
-        "toml" => "toml",
-        "json" => "json",
-        "ts" => "typescript",
-        "js" => "javascript",
-        "py" => "python",
+        Some("rs") => "rust",
+        Some("toml") => "toml",
+        Some("json") => "json",
+        Some("ts" | "tsx" | "mts" | "cts") => "typescript",
+        Some("js" | "jsx" | "mjs" | "cjs") => "javascript",
+        Some("py") => "python",
         _ => "plaintext",
     }
 }
@@ -506,4 +722,36 @@ fn path_to_file_uri(path: &Path) -> String {
 
 pub fn pretty_json(value: &Value) -> String {
     serde_json::to_string_pretty(value).unwrap_or_else(|_| value.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::{file_ready, language_name, rust_file_ready, server_label_for_path};
+
+    #[test]
+    fn detects_supported_servers_by_extension() {
+        assert!(file_ready(Path::new("main.rs")));
+        assert!(file_ready(Path::new("index.ts")));
+        assert!(file_ready(Path::new("app.js")));
+        assert!(file_ready(Path::new("tool.py")));
+        assert!(file_ready(Path::new("config.json")));
+        assert!(!file_ready(Path::new("README.md")));
+    }
+
+    #[test]
+    fn rust_detection_stays_specific() {
+        assert!(rust_file_ready(Path::new("main.rs")));
+        assert!(!rust_file_ready(Path::new("index.ts")));
+    }
+
+    #[test]
+    fn exposes_language_and_server_labels() {
+        assert_eq!(language_name(Path::new("main.rs")), Some("Rust"));
+        assert_eq!(
+            server_label_for_path(Path::new("index.ts")),
+            Some("typescript-language-server")
+        );
+    }
 }

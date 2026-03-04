@@ -51,7 +51,7 @@ pub fn commands(
         PaletteCommand {
             id: CommandId::NewFile,
             label: "New file".into(),
-            detail: "Create a new scratch Rust buffer",
+            detail: "Create a new scratch buffer",
         },
         PaletteCommand {
             id: CommandId::SaveFile,
@@ -121,8 +121,8 @@ pub fn commands(
         },
         PaletteCommand {
             id: CommandId::RefreshRustTooling,
-            label: "Refresh Rust tooling".into(),
-            detail: "Run cargo check fallback and refresh displayed tooling",
+            label: "Refresh local diagnostics".into(),
+            detail: "Refresh parser diagnostics, and cargo check when the file is Rust",
         },
         PaletteCommand {
             id: CommandId::ClearTerminal,
@@ -137,16 +137,16 @@ pub fn commands(
         PaletteCommand {
             id: CommandId::ConnectLsp,
             label: if lsp_connected {
-                "Reconnect rust-analyzer".into()
+                "Reconnect language server".into()
             } else {
-                "Connect rust-analyzer".into()
+                "Connect language server".into()
             },
-            detail: "Start a persistent stdio JSON-RPC session",
+            detail: "Start the language server for the focused file",
         },
         PaletteCommand {
             id: CommandId::DisconnectLsp,
-            label: "Disconnect rust-analyzer".into(),
-            detail: "Kill the active LSP child process",
+            label: "Disconnect language server".into(),
+            detail: "Stop the active language server session",
         },
         PaletteCommand {
             id: CommandId::HoverAtCursor,

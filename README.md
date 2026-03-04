@@ -15,8 +15,8 @@ ForgeCode v6 extends the v5.1 prototype with stash/cherry-pick helpers, clickabl
 - tabs + split editor panes
 - embedded PTY terminal (`portable-pty`)
 - command palette
-- tree-sitter outline + syntax parse diagnostics for Rust
-- Rust tooling/LSP bridge panel with rust-analyzer
+- tree-sitter outline + syntax parse diagnostics for Rust, JavaScript, TypeScript/TSX, Python, and JSON
+- Optional multi-language LSP bridge panel (rust-analyzer, TypeScript, Python, JSON)
 - repository summary, staged/unstaged/untracked buckets, commit UI, branch switch/create
 
 ## Notes
