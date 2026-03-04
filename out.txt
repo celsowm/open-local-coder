@@ -1,0 +1,77 @@
+    Checking open-local-coder v0.6.0 (C:\Users\celso\Documents\projetos\open-local-coder)
+warning: function `hex_color` is never used
+ --> src\theme.rs:5:8
+  |
+5 | pub fn hex_color(hex: u32) -> Color {
+  |        ^^^^^^^^^
+  |
+  = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `bg` is never used
+  --> src\theme.rs:13:8
+   |
+13 | pub fn bg(hex: u32) -> Option<Background> {
+   |        ^^
+
+warning: function `sidebar_style` is never used
+  --> src\theme.rs:17:8
+   |
+17 | pub fn sidebar_style(_theme: &Theme) -> container::Style {
+   |        ^^^^^^^^^^^^^
+
+warning: function `editor_style` is never used
+  --> src\theme.rs:31:8
+   |
+31 | pub fn editor_style(_theme: &Theme) -> container::Style {
+   |        ^^^^^^^^^^^^
+
+warning: function `terminal_style` is never used
+  --> src\theme.rs:45:8
+   |
+45 | pub fn terminal_style(_theme: &Theme) -> container::Style {
+   |        ^^^^^^^^^^^^^^
+
+warning: function `toolbar_style` is never used
+  --> src\theme.rs:59:8
+   |
+59 | pub fn toolbar_style(_theme: &Theme) -> container::Style {
+   |        ^^^^^^^^^^^^^
+
+warning: function `status_bar_style` is never used
+  --> src\theme.rs:73:8
+   |
+73 | pub fn status_bar_style(_theme: &Theme) -> container::Style {
+   |        ^^^^^^^^^^^^^^^^
+
+warning: function `active_tab_style` is never used
+  --> src\theme.rs:83:8
+   |
+83 | pub fn active_tab_style(_theme: &Theme, _status: button::Status) -> button::Style {
+   |        ^^^^^^^^^^^^^^^^
+
+warning: function `inactive_tab_style` is never used
+  --> src\theme.rs:97:8
+   |
+97 | pub fn inactive_tab_style(_theme: &Theme, status: button::Status) -> button::Style {
+   |        ^^^^^^^^^^^^^^^^^^
+
+warning: function `explorer_button_style` is never used
+   --> src\theme.rs:115:8
+    |
+115 | pub fn explorer_button_style(_theme: &Theme, status: button::Status) -> button::Style {
+    |        ^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `toolbar_button_style` is never used
+   --> src\theme.rs:135:8
+    |
+135 | pub fn toolbar_button_style(_theme: &Theme, status: button::Status) -> button::Style {
+    |        ^^^^^^^^^^^^^^^^^^^^
+
+warning: function `text_input_style` is never used
+   --> src\theme.rs:155:8
+    |
+155 | pub fn text_input_style(_theme: &Theme, status: text_input::Status) -> text_input::Style {
+    |        ^^^^^^^^^^^^^^^^
+
+warning: `open-local-coder` (bin "open-local-coder") generated 12 warnings
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1m 30s
