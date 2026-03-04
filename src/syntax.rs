@@ -2,6 +2,7 @@ use std::path::Path;
 
 use tree_sitter::{Node, Parser};
 
+#[allow(dead_code)]
 #[derive(Debug, Clone, Default)]
 pub struct SymbolItem {
     pub label: String,
@@ -9,6 +10,7 @@ pub struct SymbolItem {
     pub depth: usize,
 }
 
+#[allow(dead_code)]
 #[derive(Debug, Clone, Default)]
 pub struct SyntaxReport {
     pub language_label: String,

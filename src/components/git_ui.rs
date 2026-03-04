@@ -43,11 +43,23 @@ impl GitUI {
             .width(Length::Fill)
     }
 
-    pub fn view_inspector_section(&self, git_panel: &GitPanelState) -> Element<'_, Message> {
+    pub fn view_sidebar_section(
+        &self,
+        git_panel: &GitPanelState,
+        primary_root_name: Option<&str>,
+        multi_root: bool,
+    ) -> Element<'_, Message> {
         let mut panel = Column::new().spacing(6);
 
         // ── Git ──────────────────────────────────────────────────────────────
         panel = panel.push(Self::sec("GIT"));
+        if multi_root {
+            if let Some(name) = primary_root_name {
+                panel = panel.push(
+                    text(format!("Source Control is using the primary root: {name}")).size(12),
+                );
+            }
+        }
         if git_panel.repo_found {
             if let Some(root) = &git_panel.repo_root {
                 panel = panel.push(text(format!("Repo: {}", root.display())).size(12));

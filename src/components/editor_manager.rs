@@ -54,8 +54,8 @@ impl EditorManager {
         self.focused_tab_index().and_then(|idx| self.tabs.get(idx))
     }
 
-    pub fn view(&self) -> Element<'_, Message> {
-        let tabs = self.tabs_bar();
+    pub fn view(&self, editor_find_visible: bool) -> Element<'_, Message> {
+        let tabs = self.tabs_bar(editor_find_visible);
         let editors = if self.split_open {
             row![
                 container(self.editor_pane(EditorPane::Primary))
@@ -81,7 +81,7 @@ impl EditorManager {
             .into()
     }
 
-    fn tabs_bar(&self) -> Element<'_, Message> {
+    fn tabs_bar(&self, editor_find_visible: bool) -> Element<'_, Message> {
         let mut tabs_row = Row::new().spacing(0);
 
         for (index, tab) in self.tabs.iter().enumerate() {
@@ -106,11 +106,11 @@ impl EditorManager {
                     )
                     .on_press(Message::ActivateTab(index))
                     .style(tab_style)
-                    .padding([6, 10]),
+                    .padding([8, 12]),
                     button(text("✕").size(11))
                         .on_press(Message::CloseTab(index))
                         .style(theme::tab_close_style)
-                        .padding([6, 6]),
+                        .padding([8, 8]),
                 ]
                 .spacing(0),
             );
@@ -118,17 +118,50 @@ impl EditorManager {
 
         if self.tabs.is_empty() {
             tabs_row = tabs_row.push(
-                text("  No open tabs").size(12)
+                text("  NO OPEN TABS").size(11)
             );
         }
 
-        container(scrollable(tabs_row).direction(iced::widget::scrollable::Direction::Horizontal(
+        let tabs = container(scrollable(tabs_row).direction(iced::widget::scrollable::Direction::Horizontal(
             iced::widget::scrollable::Scrollbar::new().width(2).scroller_width(2)
         )))
-            .padding([2, 0])
-            .width(Length::Fill)
-            .style(theme::tab_bar_style)
-            .into()
+        .padding([4, 2])
+        .width(Length::Fill)
+        .style(theme::tab_bar_style);
+
+        if !editor_find_visible {
+            return tabs.into();
+        }
+
+        let find_row = container(
+            row![
+                text("Find").size(12),
+                iced::widget::text_input("Find in file...", &self.find_query)
+                    .on_input(Message::FindQueryChanged)
+                    .padding([5, 8])
+                    .style(theme::text_input_style)
+                    .width(Length::Fill),
+                button("Prev")
+                    .on_press(Message::FindPrevious)
+                    .style(theme::toolbar_button_style)
+                    .padding([4, 8]),
+                button("Next")
+                    .on_press(Message::FindNext)
+                    .style(theme::toolbar_button_style)
+                    .padding([4, 8]),
+                button("Close")
+                    .on_press(Message::ToggleEditorFind)
+                    .style(theme::toolbar_button_style)
+                    .padding([4, 8]),
+            ]
+            .spacing(6)
+            .align_y(iced::Alignment::Center)
+        )
+        .padding([8, 10])
+        .style(theme::panel_header_style)
+        .width(Length::Fill);
+
+        iced::widget::column![find_row, tabs].spacing(0).into()
     }
 
     fn editor_pane(&self, pane: EditorPane) -> Element<'_, Message> {
@@ -142,42 +175,57 @@ impl EditorManager {
 
         let header = container(
             row![
-                text(format!("{}{}", focus_dot, pane.label())).size(11),
-                button("Focus")
+                text(format!("{}ACTIVE PANE · {}", focus_dot, pane.label())).size(12),
+                button("Set Focus")
                     .on_press(Message::FocusPane(pane))
                     .style(theme::toolbar_button_style)
-                    .padding([2, 8]),
+                    .padding([4, 10]),
             ]
             .spacing(8)
         )
-        .padding([4, 8])
+        .padding([6, 10])
         .style(theme::panel_header_style)
         .width(Length::Fill);
 
         let body: Element<'_, Message> = if let Some(index) = self.tab_index_for_pane(pane) {
             let tab = &self.tabs[index];
 
-            text_editor(&tab.content)
-                .on_action(move |action| Message::EditorAction(pane, action))
-                .padding(12)
-                .size(15)
-                .height(Length::Fill)
-                .highlight(
-                    tab.path
-                        .as_deref()
-                        .and_then(|p| p.extension())
-                        .and_then(|e| e.to_str())
-                        .unwrap_or("rs"),
-                    iced::highlighter::Theme::Base16Ocean,
-                )
-                .into()
+            scrollable(
+                text_editor(&tab.content)
+                    .on_action(move |action| Message::EditorAction(pane, action))
+                    .padding(14)
+                    .size(15)
+                    .height(Length::Shrink)
+                    .wrapping(iced::widget::text::Wrapping::None)
+                    .highlight(
+                        tab.path
+                            .as_deref()
+                            .and_then(|p| p.extension())
+                            .and_then(|e| e.to_str())
+                            .unwrap_or("rs"),
+                        iced::highlighter::Theme::Base16Ocean,
+                    )
+            )
+            .direction(iced::widget::scrollable::Direction::Both {
+                vertical: iced::widget::scrollable::Scrollbar::new()
+                    .width(10)
+                    .scroller_width(10)
+                    .spacing(2),
+                horizontal: iced::widget::scrollable::Scrollbar::new()
+                    .width(10)
+                    .scroller_width(10)
+                    .spacing(2),
+            })
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .into()
         } else {
             container(
                 iced::widget::column![
-                    text("No file open").size(20),
-                    text("Open a file from the Explorer, or create a new tab.").size(13),
+                    text("No file open").size(22),
+                    text("Open a file from the Explorer, or create a new tab.").size(14),
                 ]
-                .spacing(8)
+                .spacing(10)
             )
             .center_x(iced::Length::Fill)
             .center_y(iced::Length::Fill)

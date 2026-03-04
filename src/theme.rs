@@ -6,7 +6,6 @@ pub struct ThemePalette {
     pub bg_base: Color,
     pub bg_sidebar: Color,
     pub bg_editor: Color,
-    pub bg_toolbar: Color,
     pub bg_tab_bar: Color,
     pub bg_tab_active: Color,
     pub bg_tab_inactive: Color,
@@ -30,26 +29,25 @@ pub struct ThemePalette {
 impl ThemePalette {
     pub fn dark() -> Self {
         Self {
-            bg_base: hex_color(0x1A1A1C),
-            bg_sidebar: hex_color(0x16161A),
-            bg_editor: hex_color(0x1E1E24),
-            bg_toolbar: hex_color(0x232328),
-            bg_tab_bar: hex_color(0x1C1C21),
-            bg_tab_active: hex_color(0x1E1E24),
-            bg_tab_inactive: hex_color(0x1C1C21),
-            bg_terminal: hex_color(0x111115),
-            bg_panel_hdr: hex_color(0x202026),
-            bg_palette: hex_color(0x2A2A32),
-            bg_input: hex_color(0x2C2C34),
-            border_subtle: hex_color(0x2E2E38),
-            border_mid: hex_color(0x3C3C48),
+            bg_base: hex_color(0x191A22),
+            bg_sidebar: hex_color(0x14161D),
+            bg_editor: hex_color(0x1B1E28),
+            bg_tab_bar: hex_color(0x171922),
+            bg_tab_active: hex_color(0x202431),
+            bg_tab_inactive: hex_color(0x171922),
+            bg_terminal: hex_color(0x10131A),
+            bg_panel_hdr: hex_color(0x222634),
+            bg_palette: hex_color(0x242937),
+            bg_input: hex_color(0x262B38),
+            border_subtle: hex_color(0x303645),
+            border_mid: hex_color(0x465066),
             border_accent: hex_color(0x007ACC),
-            text_primary: hex_color(0xD4D4DC),
-            text_muted: hex_color(0x858594),
-            text_dim: hex_color(0x525262),
+            text_primary: hex_color(0xD9DEE8),
+            text_muted: hex_color(0x97A0B3),
+            text_dim: hex_color(0x667085),
             text_white: hex_color(0xFFFFFF),
-            btn_normal: hex_color(0x2E2E38),
-            btn_hover: hex_color(0x3A3A48),
+            btn_normal: hex_color(0x2B3140),
+            btn_hover: hex_color(0x364055),
             btn_pressed: hex_color(0x007ACC),
             btn_danger_hover: hex_color(0x8B1A1A),
         }
@@ -109,8 +107,8 @@ pub fn sidebar_header_style(_theme: &Theme) -> container::Style {
         background: Some(Background::Color(p.bg_panel_hdr)),
         text_color: Some(p.text_muted),
         border: Border {
-            width: 0.0,
-            color: Color::TRANSPARENT,
+            width: 1.0,
+            color: p.border_subtle,
             radius: Radius::from(0.0),
         },
         shadow: Shadow::default(),
@@ -166,18 +164,66 @@ pub fn terminal_style(_theme: &Theme) -> container::Style {
     }
 }
 
-/// Top toolbar strip (two rows: actions + toggles)
-pub fn toolbar_style(_theme: &Theme) -> container::Style {
+pub fn menu_bar_style(_theme: &Theme) -> container::Style {
     let p = palette();
     container::Style {
-        background: Some(Background::Color(p.bg_toolbar)),
+        background: Some(Background::Color(Color::from_rgb8(0x14, 0x16, 0x1D))),
         text_color: Some(p.text_primary),
         border: Border {
-            width: 0.0,
-            color: Color::TRANSPARENT,
+            width: 1.0,
+            color: p.border_subtle,
             radius: Radius::from(0.0),
         },
         shadow: Shadow::default(),
+        ..Default::default()
+    }
+}
+
+pub fn utility_strip_style(_theme: &Theme) -> container::Style {
+    let p = palette();
+    container::Style {
+        background: Some(Background::Color(Color::from_rgb8(0x1C, 0x20, 0x2B))),
+        text_color: Some(p.text_primary),
+        border: Border {
+            width: 1.0,
+            color: p.border_subtle,
+            radius: Radius::from(0.0),
+        },
+        shadow: Shadow::default(),
+        ..Default::default()
+    }
+}
+
+pub fn activity_bar_style(_theme: &Theme) -> container::Style {
+    let p = palette();
+    container::Style {
+        background: Some(Background::Color(Color::from_rgb8(0x13, 0x16, 0x1E))),
+        text_color: Some(p.text_primary),
+        border: Border {
+            width: 1.0,
+            color: p.border_subtle,
+            radius: Radius::from(0.0),
+        },
+        shadow: Shadow::default(),
+        ..Default::default()
+    }
+}
+
+pub fn menu_dropdown_style(_theme: &Theme) -> container::Style {
+    let p = palette();
+    container::Style {
+        background: Some(Background::Color(Color::from_rgb8(0x20, 0x25, 0x33))),
+        text_color: Some(p.text_primary),
+        border: Border {
+            width: 1.0,
+            color: p.border_mid,
+            radius: Radius::from(8.0),
+        },
+        shadow: Shadow {
+            color: Color::from_rgba(0.0, 0.0, 0.0, 0.35),
+            offset: iced::Vector { x: 0.0, y: 3.0 },
+            blur_radius: 12.0,
+        },
         ..Default::default()
     }
 }
@@ -189,8 +235,8 @@ pub fn tab_bar_style(_theme: &Theme) -> container::Style {
         background: Some(Background::Color(p.bg_tab_bar)),
         text_color: Some(p.text_muted),
         border: Border {
-            width: 0.0,
-            color: Color::TRANSPARENT,
+            width: 1.0,
+            color: p.border_subtle,
             radius: Radius::from(0.0),
         },
         shadow: Shadow::default(),
@@ -237,8 +283,8 @@ pub fn panel_header_style(_theme: &Theme) -> container::Style {
         background: Some(Background::Color(p.bg_panel_hdr)),
         text_color: Some(p.text_muted),
         border: Border {
-            width: 0.0,
-            color: Color::TRANSPARENT,
+            width: 1.0,
+            color: p.border_subtle,
             radius: Radius::from(0.0),
         },
         shadow: Shadow::default(),
@@ -333,7 +379,94 @@ pub fn toolbar_button_style(_theme: &Theme, status: button::Status) -> button::S
         border: Border {
             width: 1.0,
             color: p.border_subtle,
-            radius: Radius::from(4.0),
+            radius: Radius::from(6.0),
+        },
+        shadow: Shadow::default(),
+        ..Default::default()
+    }
+}
+
+pub fn menu_button_style(_theme: &Theme, status: button::Status) -> button::Style {
+    let p = palette();
+    let background = match status {
+        button::Status::Hovered => Some(Background::Color(Color::from_rgb8(0x2A, 0x31, 0x40))),
+        _ => None,
+    };
+
+    button::Style {
+        background,
+        text_color: p.text_primary,
+        border: flat_border(),
+        shadow: Shadow::default(),
+        ..Default::default()
+    }
+}
+
+pub fn menu_button_active_style(_theme: &Theme, _status: button::Status) -> button::Style {
+    let p = palette();
+    button::Style {
+        background: Some(Background::Color(Color::from_rgb8(0x2A, 0x31, 0x40))),
+        text_color: p.text_white,
+        border: flat_border(),
+        shadow: Shadow::default(),
+        ..Default::default()
+    }
+}
+
+pub fn menu_item_style(_theme: &Theme, status: button::Status) -> button::Style {
+    let p = palette();
+    let background = match status {
+        button::Status::Hovered => Some(Background::Color(p.border_accent)),
+        button::Status::Pressed => Some(Background::Color(Color::from_rgb8(0x00, 0x67, 0xB3))),
+        _ => None,
+    };
+    let text_color = match status {
+        button::Status::Hovered | button::Status::Pressed => p.text_white,
+        _ => p.text_primary,
+    };
+
+    button::Style {
+        background,
+        text_color,
+        border: Border {
+            width: 0.0,
+            color: Color::TRANSPARENT,
+            radius: Radius::from(5.0),
+        },
+        shadow: Shadow::default(),
+        ..Default::default()
+    }
+}
+
+pub fn activity_button_style(_theme: &Theme, status: button::Status) -> button::Style {
+    let p = palette();
+    let background = match status {
+        button::Status::Hovered => Some(Background::Color(Color::from_rgb8(0x20, 0x25, 0x33))),
+        _ => None,
+    };
+
+    button::Style {
+        background,
+        text_color: p.text_muted,
+        border: Border {
+            width: 0.0,
+            color: Color::TRANSPARENT,
+            radius: Radius::from(6.0),
+        },
+        shadow: Shadow::default(),
+        ..Default::default()
+    }
+}
+
+pub fn activity_button_active_style(_theme: &Theme, _status: button::Status) -> button::Style {
+    let p = palette();
+    button::Style {
+        background: Some(Background::Color(Color::from_rgb8(0x20, 0x25, 0x33))),
+        text_color: p.text_white,
+        border: Border {
+            width: 2.0,
+            color: p.border_accent,
+            radius: Radius::from(6.0),
         },
         shadow: Shadow::default(),
         ..Default::default()
