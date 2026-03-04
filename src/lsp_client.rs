@@ -5,6 +5,11 @@ use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
 use serde_json::{json, Value};
 
+use crate::lsp_toolchain::{
+    self, detect_language_kind, descriptor_for, language_name as toolchain_language_name,
+    LanguageKind, ServerDescriptor, ToolchainReady,
+};
+
 #[derive(Debug, Clone, Default)]
 pub struct LspPanelState {
     pub connected: bool,
@@ -22,50 +27,41 @@ pub struct LanguageServerClient {
     next_id: u64,
     versions: HashMap<String, i32>,
     published_diagnostics: HashMap<String, Vec<String>>,
-    kind: ServerKind,
+    kind: LanguageKind,
+    descriptor: ServerDescriptor,
     pub server_label: String,
     pub root_uri: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ServerKind {
-    Rust,
-    TypeScript,
-    Python,
-    Json,
-}
-
-#[derive(Debug, Clone, Copy)]
-struct ServerConfig {
-    kind: ServerKind,
-    command: &'static str,
-    args: &'static [&'static str],
-    display_name: &'static str,
-    supports_pull_diagnostics: bool,
-}
-
 impl LanguageServerClient {
-    pub fn start(root: &Path, path: &Path) -> Result<(Self, LspPanelState), String> {
-        let config = config_for_path(path)
-            .ok_or_else(|| format!("No language server integration is configured for {}.", language_id(path)))?;
-
-        let mut child = Command::new(config.command)
-            .args(config.args)
+    pub fn start(
+        root: &Path,
+        _path: &Path,
+        ready: &ToolchainReady,
+    ) -> Result<(Self, LspPanelState), String> {
+        let mut cmd = Command::new(&ready.command.program);
+        cmd.args(&ready.command.args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
+            .stderr(Stdio::null());
+
+        for (key, value) in &ready.command.env {
+            cmd.env(key, value);
+        }
+
+        let mut child = cmd
             .spawn()
-            .map_err(|error| format!("failed to spawn {}: {error}", config.display_name))?;
+            .map_err(|error| format!("failed to spawn {}: {error}", ready.descriptor.display_name))?;
 
         let stdin = child
             .stdin
             .take()
-            .ok_or_else(|| format!("{} stdin pipe was unavailable", config.display_name))?;
+            .ok_or_else(|| format!("{} stdin pipe was unavailable", ready.descriptor.display_name))?;
 
         let stdout = child
             .stdout
             .take()
-            .ok_or_else(|| format!("{} stdout pipe was unavailable", config.display_name))?;
+            .ok_or_else(|| format!("{} stdout pipe was unavailable", ready.descriptor.display_name))?;
 
         let root_uri = path_to_file_uri(root);
         let mut client = Self {
@@ -75,8 +71,9 @@ impl LanguageServerClient {
             next_id: 1,
             versions: HashMap::new(),
             published_diagnostics: HashMap::new(),
-            kind: config.kind,
-            server_label: config.display_name.to_string(),
+            kind: ready.descriptor.kind,
+            descriptor: ready.descriptor.clone(),
+            server_label: ready.descriptor.display_name.to_string(),
             root_uri,
         };
 
@@ -134,7 +131,11 @@ impl LanguageServerClient {
             connected: true,
             server_label: client.server_label.clone(),
             notes: vec![
-                format!("Connected to {} for {}.", client.server_label, client.kind.language_label()),
+                format!(
+                    "Connected to {} for {}.",
+                    client.server_label,
+                    client.language_label()
+                ),
                 "Persistent stdio JSON-RPC session is live.".to_string(),
             ],
             hover_preview: Some(pretty_json(&response)),
@@ -151,11 +152,11 @@ impl LanguageServerClient {
     }
 
     pub fn supports_path(&self, path: &Path) -> bool {
-        detect_server_kind(path) == Some(self.kind)
+        detect_language_kind(path) == Some(self.kind)
     }
 
     pub fn language_label(&self) -> &'static str {
-        self.kind.language_label()
+        toolchain_language_name(self.kind)
     }
 
     pub fn sync_document(&mut self, path: &Path, text: &str) -> Result<i32, String> {
@@ -242,7 +243,7 @@ impl LanguageServerClient {
         self.sync_document(path, text)?;
         let uri = path_to_file_uri(path);
 
-        if self.kind.supports_pull_diagnostics() {
+        if self.descriptor.supports_pull_diagnostics {
             let response = self.send_request(
                 "textDocument/diagnostic",
                 json!({
@@ -377,7 +378,8 @@ impl LanguageServerClient {
     }
 
     fn capture_message(&mut self, message: &Value) {
-        let Some("textDocument/publishDiagnostics") = message.get("method").and_then(Value::as_str) else {
+        let Some("textDocument/publishDiagnostics") = message.get("method").and_then(Value::as_str)
+        else {
             return;
         };
 
@@ -424,23 +426,27 @@ impl LanguageServerClient {
 }
 
 pub fn file_ready(path: &Path) -> bool {
-    detect_server_kind(path).is_some()
+    detect_language_kind(path).is_some()
 }
 
 pub fn rust_file_ready(path: &Path) -> bool {
-    detect_server_kind(path) == Some(ServerKind::Rust)
+    detect_language_kind(path) == Some(LanguageKind::Rust)
 }
 
 pub fn server_label_for_path(path: &Path) -> Option<&'static str> {
-    config_for_path(path).map(|config| config.display_name)
+    detect_language_kind(path).map(|kind| descriptor_for(kind).display_name)
 }
 
 pub fn language_name(path: &Path) -> Option<&'static str> {
-    detect_server_kind(path).map(ServerKind::language_label)
+    detect_language_kind(path).map(toolchain_language_name)
+}
+
+pub fn language_kind(path: &Path) -> Option<LanguageKind> {
+    detect_language_kind(path)
 }
 
 pub fn supported_language_list() -> &'static str {
-    "Rust, JavaScript/TypeScript, Python, and JSON"
+    lsp_toolchain::supported_language_list()
 }
 
 pub fn enrich_with_fallback(panel: &mut LspPanelState, fallback_lines: &[String]) {
@@ -449,75 +455,6 @@ pub fn enrich_with_fallback(panel: &mut LspPanelState, fallback_lines: &[String]
             .notes
             .push("LSP diagnostics were empty; showing fallback diagnostics.".to_string());
         panel.diagnostics = fallback_lines.to_vec();
-    }
-}
-
-fn detect_server_kind(path: &Path) -> Option<ServerKind> {
-    match path
-        .extension()
-        .and_then(|ext| ext.to_str())
-        .map(|ext| ext.to_ascii_lowercase())
-        .as_deref()
-    {
-        Some("rs") => Some(ServerKind::Rust),
-        Some("js" | "jsx" | "ts" | "tsx" | "mjs" | "cjs" | "mts" | "cts") => {
-            Some(ServerKind::TypeScript)
-        }
-        Some("py") => Some(ServerKind::Python),
-        Some("json") => Some(ServerKind::Json),
-        _ => None,
-    }
-}
-
-fn config_for_path(path: &Path) -> Option<ServerConfig> {
-    detect_server_kind(path).map(config_for_kind)
-}
-
-impl ServerKind {
-    fn language_label(self) -> &'static str {
-        match self {
-            Self::Rust => "Rust",
-            Self::TypeScript => "JavaScript/TypeScript",
-            Self::Python => "Python",
-            Self::Json => "JSON",
-        }
-    }
-
-    fn supports_pull_diagnostics(self) -> bool {
-        config_for_kind(self).supports_pull_diagnostics
-    }
-}
-
-fn config_for_kind(kind: ServerKind) -> ServerConfig {
-    match kind {
-        ServerKind::Rust => ServerConfig {
-            kind,
-            command: "rust-analyzer",
-            args: &[],
-            display_name: "rust-analyzer",
-            supports_pull_diagnostics: true,
-        },
-        ServerKind::TypeScript => ServerConfig {
-            kind,
-            command: "typescript-language-server",
-            args: &["--stdio"],
-            display_name: "typescript-language-server",
-            supports_pull_diagnostics: false,
-        },
-        ServerKind::Python => ServerConfig {
-            kind,
-            command: "pyright-langserver",
-            args: &["--stdio"],
-            display_name: "pyright-langserver",
-            supports_pull_diagnostics: false,
-        },
-        ServerKind::Json => ServerConfig {
-            kind,
-            command: "vscode-json-language-server",
-            args: &["--stdio"],
-            display_name: "vscode-json-language-server",
-            supports_pull_diagnostics: false,
-        },
     }
 }
 
@@ -728,7 +665,7 @@ pub fn pretty_json(value: &Value) -> String {
 mod tests {
     use std::path::Path;
 
-    use super::{file_ready, language_name, rust_file_ready, server_label_for_path};
+    use super::{file_ready, language_kind, language_name, rust_file_ready, server_label_for_path};
 
     #[test]
     fn detects_supported_servers_by_extension() {
@@ -753,5 +690,6 @@ mod tests {
             server_label_for_path(Path::new("index.ts")),
             Some("typescript-language-server")
         );
+        assert!(language_kind(Path::new("README.md")).is_none());
     }
 }

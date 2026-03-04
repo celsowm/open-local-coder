@@ -1,9 +1,9 @@
-use iced::widget::{button, container, row, scrollable, text, text_editor, Row};
-use iced::{Element, Length};
+use crate::app::Message;
+use crate::editor::{DocumentTab, EditorPane};
 use crate::highlight::{self, ErrorHighlighter, ErrorHighlighterSettings};
 use crate::theme;
-use crate::editor::{DocumentTab, EditorPane};
-use crate::app::Message;
+use iced::widget::{button, container, row, scrollable, text, text_editor, Row};
+use iced::{Element, Length};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum SearchDirection {
@@ -89,8 +89,12 @@ impl EditorManager {
             let is_primary_active = Some(index) == self.primary_tab;
             let is_secondary_active = self.split_open && Some(index) == self.secondary_tab;
             let is_active = is_primary_active || is_secondary_active;
-            let tab_style = if is_active { theme::active_tab_style } else { theme::inactive_tab_style };
-            
+            let tab_style = if is_active {
+                theme::active_tab_style
+            } else {
+                theme::inactive_tab_style
+            };
+
             let marker = if is_primary_active {
                 "● "
             } else if is_secondary_active {
@@ -118,14 +122,16 @@ impl EditorManager {
         }
 
         if self.tabs.is_empty() {
-            tabs_row = tabs_row.push(
-                text("  NO OPEN TABS").size(11)
-            );
+            tabs_row = tabs_row.push(text("  NO OPEN TABS").size(11));
         }
 
-        let tabs = container(scrollable(tabs_row).direction(iced::widget::scrollable::Direction::Horizontal(
-            iced::widget::scrollable::Scrollbar::new().width(2).scroller_width(2)
-        )))
+        let tabs = container(
+            scrollable(tabs_row).direction(iced::widget::scrollable::Direction::Horizontal(
+                iced::widget::scrollable::Scrollbar::new()
+                    .width(2)
+                    .scroller_width(2),
+            )),
+        )
         .padding([4, 2])
         .width(Length::Fill)
         .style(theme::tab_bar_style);
@@ -156,7 +162,7 @@ impl EditorManager {
                     .padding([4, 8]),
             ]
             .spacing(6)
-            .align_y(iced::Alignment::Center)
+            .align_y(iced::Alignment::Center),
         )
         .padding([8, 10])
         .style(theme::panel_header_style)
@@ -182,7 +188,7 @@ impl EditorManager {
                     .style(theme::toolbar_button_style)
                     .padding([4, 10]),
             ]
-            .spacing(8)
+            .spacing(8),
         )
         .padding([6, 10])
         .style(theme::panel_header_style)
@@ -210,7 +216,7 @@ impl EditorManager {
                             ),
                         },
                         highlight::to_format,
-                    )
+                    ),
             )
             .direction(iced::widget::scrollable::Direction::Both {
                 vertical: iced::widget::scrollable::Scrollbar::new()
@@ -231,7 +237,7 @@ impl EditorManager {
                     text("No file open").size(22),
                     text("Open a file from the Explorer, or create a new tab.").size(14),
                 ]
-                .spacing(10)
+                .spacing(10),
             )
             .center_x(iced::Length::Fill)
             .center_y(iced::Length::Fill)

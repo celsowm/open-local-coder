@@ -15,7 +15,8 @@ impl ForgeCode {
 
     pub(super) fn open_file(&mut self, path: PathBuf) {
         if let Some(existing) = self
-            .editors.tabs
+            .editors
+            .tabs
             .iter()
             .position(|tab| tab.path.as_deref() == Some(path.as_path()))
         {
@@ -85,8 +86,10 @@ impl ForgeCode {
 
         self.editors.tabs.remove(index);
 
-        self.editors.primary_tab = remap_index(self.editors.primary_tab, index, self.editors.tabs.len());
-        self.editors.secondary_tab = remap_index(self.editors.secondary_tab, index, self.editors.tabs.len());
+        self.editors.primary_tab =
+            remap_index(self.editors.primary_tab, index, self.editors.tabs.len());
+        self.editors.secondary_tab =
+            remap_index(self.editors.secondary_tab, index, self.editors.tabs.len());
 
         if self.editors.tabs.is_empty() {
             self.editors.primary_tab = None;
@@ -116,7 +119,8 @@ impl ForgeCode {
     }
 
     pub(super) fn focused_tab(&self) -> Option<&DocumentTab> {
-        self.editors.tab_index_for_pane(self.editors.focused_pane)
+        self.editors
+            .tab_index_for_pane(self.editors.focused_pane)
             .and_then(|index| self.editors.tabs.get(index))
     }
 

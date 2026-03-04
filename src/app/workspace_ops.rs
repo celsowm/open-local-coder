@@ -16,8 +16,12 @@ impl ForgeCode {
                 self.editor_find_visible = true;
                 self.status = "Find in file opened.".into();
             }
-            MenuAction::FindNext => self.status = self.editors.move_search(SearchDirection::Forward),
-            MenuAction::FindPrevious => self.status = self.editors.move_search(SearchDirection::Backward),
+            MenuAction::FindNext => {
+                self.status = self.editors.move_search(SearchDirection::Forward)
+            }
+            MenuAction::FindPrevious => {
+                self.status = self.editors.move_search(SearchDirection::Backward)
+            }
             MenuAction::TogglePalette => {
                 self.palette_open = true;
                 self.palette_query.clear();
@@ -79,7 +83,12 @@ impl ForgeCode {
 
         match workspace::load_workspace_file(&path) {
             Ok((state, warnings)) => {
-                self.apply_workspace(state, workspace::WorkspaceKind::WorkspaceFile, path, warnings);
+                self.apply_workspace(
+                    state,
+                    workspace::WorkspaceKind::WorkspaceFile,
+                    path,
+                    warnings,
+                );
             }
             Err(error) => self.status = error,
         }
@@ -92,7 +101,8 @@ impl ForgeCode {
         };
 
         if !item.path.exists() {
-            self.recent_workspaces.retain(|entry| entry.path != item.path);
+            self.recent_workspaces
+                .retain(|entry| entry.path != item.path);
             workspace::save_recent_workspaces(&self.recent_workspaces);
             self.status = "Recent workspace path no longer exists.".into();
             return;
@@ -105,12 +115,19 @@ impl ForgeCode {
                 item.path,
                 Vec::new(),
             ),
-            workspace::WorkspaceKind::WorkspaceFile => match workspace::load_workspace_file(&item.path) {
-                Ok((state, warnings)) => {
-                    self.apply_workspace(state, workspace::WorkspaceKind::WorkspaceFile, item.path, warnings);
+            workspace::WorkspaceKind::WorkspaceFile => {
+                match workspace::load_workspace_file(&item.path) {
+                    Ok((state, warnings)) => {
+                        self.apply_workspace(
+                            state,
+                            workspace::WorkspaceKind::WorkspaceFile,
+                            item.path,
+                            warnings,
+                        );
+                    }
+                    Err(error) => self.status = error,
                 }
-                Err(error) => self.status = error,
-            },
+            }
         }
     }
 
@@ -122,6 +139,9 @@ impl ForgeCode {
         warnings: Vec<String>,
     ) {
         self.stop_all_lsp_clients();
+        self.toolchain_state.clear();
+        self.pending_toolchain_jobs.clear();
+        self.toolchain_retry_after.clear();
         self.workspace_root = workspace_state.primary_root.clone();
         self.workspace = workspace_state;
         self.reload_workspace();
@@ -139,7 +159,11 @@ impl ForgeCode {
         self.status = if warnings.is_empty() {
             format!("Loaded workspace: {}", self.workspace.display_name)
         } else {
-            format!("Loaded workspace: {} ({})", self.workspace.display_name, warnings.join("; "))
+            format!(
+                "Loaded workspace: {} ({})",
+                self.workspace.display_name,
+                warnings.join("; ")
+            )
         };
     }
 
@@ -160,7 +184,8 @@ impl ForgeCode {
                         let result = workspace::cargo_check_lines(&root, 12);
                         let _ = tx.send(result);
                     });
-                    rx.await.unwrap_or_else(|_| vec!["cargo check task failed.".to_string()])
+                    rx.await
+                        .unwrap_or_else(|_| vec!["cargo check task failed.".to_string()])
                 },
                 Message::CargoCheckReady,
             ));

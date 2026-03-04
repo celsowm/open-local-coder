@@ -31,7 +31,7 @@ pub fn view(query: &str, results: Vec<SearchResult>) -> Element<'_, Message> {
                         text(item.file_name).size(13),
                         text(format!("{}  ·  {}", item.root_name, item.relative_path)).size(11),
                     ]
-                    .spacing(3)
+                    .spacing(3),
                 )
                 .on_press(Message::OpenFile(item.path.clone()))
                 .style(theme::explorer_button_style)

@@ -1,6 +1,6 @@
-use iced::{Background, Border, Shadow, Theme, Color};
-use iced::widget::{button, container, text_input};
 use iced::border::Radius;
+use iced::widget::{button, container, text_input};
+use iced::{Background, Border, Color, Shadow, Theme};
 
 pub struct ThemePalette {
     pub bg_base: Color,
@@ -67,7 +67,11 @@ pub fn hex_color(hex: u32) -> Color {
 }
 
 fn flat_border() -> Border {
-    Border { width: 0.0, color: Color::TRANSPARENT, radius: Radius::from(0.0) }
+    Border {
+        width: 0.0,
+        color: Color::TRANSPARENT,
+        radius: Radius::from(0.0),
+    }
 }
 
 // ─── Container Styles ────────────────────────────────────────────────────────
@@ -314,7 +318,10 @@ pub fn active_tab_style(_theme: &Theme, _status: button::Status) -> button::Styl
 pub fn inactive_tab_style(_theme: &Theme, status: button::Status) -> button::Style {
     let p = palette();
     let (bg_color, text) = match status {
-        button::Status::Hovered => (Some(Background::Color(Color::from_rgb8(0x28, 0x28, 0x2F))), p.text_primary),
+        button::Status::Hovered => (
+            Some(Background::Color(Color::from_rgb8(0x28, 0x28, 0x2F))),
+            p.text_primary,
+        ),
         _ => (Some(Background::Color(p.bg_tab_inactive)), p.text_muted),
     };
     button::Style {
@@ -330,11 +337,14 @@ pub fn inactive_tab_style(_theme: &Theme, status: button::Status) -> button::Sty
     }
 }
 
-/// Close "×" button on a tab — colourless until hovered 
+/// Close "×" button on a tab — colourless until hovered
 pub fn tab_close_style(_theme: &Theme, status: button::Status) -> button::Style {
     let p = palette();
     let (bg_color, text) = match status {
-        button::Status::Hovered => (Some(Background::Color(p.btn_danger_hover)), Color::from_rgb8(0xFF, 0x6B, 0x6B)),
+        button::Status::Hovered => (
+            Some(Background::Color(p.btn_danger_hover)),
+            Color::from_rgb8(0xFF, 0x6B, 0x6B),
+        ),
         _ => (None, p.text_dim),
     };
     button::Style {
@@ -350,8 +360,14 @@ pub fn tab_close_style(_theme: &Theme, status: button::Status) -> button::Style 
 pub fn explorer_button_style(_theme: &Theme, status: button::Status) -> button::Style {
     let p = palette();
     let (background, text_color) = match status {
-        button::Status::Hovered => (Some(Background::Color(Color::from_rgb8(0x25, 0x25, 0x2E))), p.text_white),
-        button::Status::Pressed => (Some(Background::Color(Color::from_rgb8(0x0E, 0x4D, 0x8A))), p.text_white),
+        button::Status::Hovered => (
+            Some(Background::Color(Color::from_rgb8(0x25, 0x25, 0x2E))),
+            p.text_white,
+        ),
+        button::Status::Pressed => (
+            Some(Background::Color(Color::from_rgb8(0x0E, 0x4D, 0x8A))),
+            p.text_white,
+        ),
         _ => (None, p.text_primary),
     };
 
@@ -521,7 +537,10 @@ pub fn danger_button_style(_theme: &Theme, status: button::Status) -> button::St
 pub fn palette_item_style(_theme: &Theme, status: button::Status) -> button::Style {
     let p = palette();
     let (background, text_color) = match status {
-        button::Status::Hovered => (Some(Background::Color(Color::from_rgb8(0x35, 0x35, 0x42))), p.text_white),
+        button::Status::Hovered => (
+            Some(Background::Color(Color::from_rgb8(0x35, 0x35, 0x42))),
+            p.text_white,
+        ),
         button::Status::Pressed => (Some(Background::Color(p.btn_pressed)), p.text_white),
         _ => (None, p.text_primary),
     };

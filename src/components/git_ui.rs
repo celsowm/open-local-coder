@@ -1,9 +1,9 @@
-use std::path::PathBuf;
+use crate::app::Message;
+use crate::git_panel::GitPanelState;
+use crate::theme;
 use iced::widget::{button, container, row, text, text_input, Column};
 use iced::{Element, Length};
-use crate::theme;
-use crate::git_panel::GitPanelState;
-use crate::app::Message;
+use std::path::PathBuf;
 
 pub struct GitUI {
     pub commit_message: String,
@@ -64,12 +64,19 @@ impl GitUI {
             if let Some(root) = &git_panel.repo_root {
                 panel = panel.push(text(format!("Repo: {}", root.display())).size(12));
             }
-            panel = panel.push(text(format!(
-                "⎇ {} @ {}{}",
-                git_panel.branch_name,
-                git_panel.head_oid,
-                if git_panel.clean { " · clean" } else { " · dirty" }
-            )).size(13));
+            panel = panel.push(
+                text(format!(
+                    "⎇ {} @ {}{}",
+                    git_panel.branch_name,
+                    git_panel.head_oid,
+                    if git_panel.clean {
+                        " · clean"
+                    } else {
+                        " · dirty"
+                    }
+                ))
+                .size(13),
+            );
         } else {
             panel = panel.push(text("No repository discovered.").size(13));
         }
@@ -86,18 +93,32 @@ impl GitUI {
         );
         panel = panel.push(
             row![
-                button("↺").on_press(Message::RefreshGit).style(theme::toolbar_button_style),
-                button("+ Stage").on_press(Message::StageAllGit).style(theme::toolbar_button_style),
-                button("− Unstage").on_press(Message::UnstageAllGit).style(theme::toolbar_button_style),
-                button("✓ Commit").on_press(Message::CommitGit).style(theme::accent_button_style),
+                button("↺")
+                    .on_press(Message::RefreshGit)
+                    .style(theme::toolbar_button_style),
+                button("+ Stage")
+                    .on_press(Message::StageAllGit)
+                    .style(theme::toolbar_button_style),
+                button("− Unstage")
+                    .on_press(Message::UnstageAllGit)
+                    .style(theme::toolbar_button_style),
+                button("✓ Commit")
+                    .on_press(Message::CommitGit)
+                    .style(theme::accent_button_style),
             ]
             .spacing(4),
         );
         panel = panel.push(
             row![
-                button("Stage file").on_press(Message::StageFocusedGit).style(theme::toolbar_button_style),
-                button("Unstage").on_press(Message::UnstageFocusedGit).style(theme::toolbar_button_style),
-                button("Discard").on_press(Message::DiscardFocusedGit).style(theme::danger_button_style),
+                button("Stage file")
+                    .on_press(Message::StageFocusedGit)
+                    .style(theme::toolbar_button_style),
+                button("Unstage")
+                    .on_press(Message::UnstageFocusedGit)
+                    .style(theme::toolbar_button_style),
+                button("Discard")
+                    .on_press(Message::DiscardFocusedGit)
+                    .style(theme::danger_button_style),
             ]
             .spacing(4),
         );
@@ -112,10 +133,18 @@ impl GitUI {
         );
         panel = panel.push(
             row![
-                button("Save").on_press(Message::StashSave).style(theme::toolbar_button_style),
-                button("Apply").on_press(Message::StashApply).style(theme::toolbar_button_style),
-                button("Pop").on_press(Message::StashPop).style(theme::toolbar_button_style),
-                button("Drop").on_press(Message::StashDrop).style(theme::danger_button_style),
+                button("Save")
+                    .on_press(Message::StashSave)
+                    .style(theme::toolbar_button_style),
+                button("Apply")
+                    .on_press(Message::StashApply)
+                    .style(theme::toolbar_button_style),
+                button("Pop")
+                    .on_press(Message::StashPop)
+                    .style(theme::toolbar_button_style),
+                button("Drop")
+                    .on_press(Message::StashDrop)
+                    .style(theme::danger_button_style),
             ]
             .spacing(4),
         );
@@ -131,7 +160,11 @@ impl GitUI {
                     .and_then(|s| s.parse::<usize>().ok());
 
                 if let Some(i) = index {
-                    let prefix = if self.selected_stash == Some(i) { "●" } else { "○" };
+                    let prefix = if self.selected_stash == Some(i) {
+                        "●"
+                    } else {
+                        "○"
+                    };
                     panel = panel.push(
                         button(text(format!("{prefix} {line}")).size(13))
                             .on_press(Message::SelectStash(i))
@@ -153,7 +186,9 @@ impl GitUI {
                     .padding(8)
                     .style(theme::text_input_style)
                     .width(Length::Fill),
-                button("Pick").on_press(Message::CherryPick).style(theme::accent_button_style),
+                button("Pick")
+                    .on_press(Message::CherryPick)
+                    .style(theme::accent_button_style),
             ]
             .spacing(4),
         );
@@ -168,10 +203,18 @@ impl GitUI {
         );
         panel = panel.push(
             row![
-                button("Checkout").on_press(Message::CheckoutGitBranch).style(theme::toolbar_button_style),
-                button("Create").on_press(Message::CreateGitBranch).style(theme::accent_button_style),
-                button("Merge prev").on_press(Message::PreviewMergeGit).style(theme::toolbar_button_style),
-                button("Rebase prev").on_press(Message::PreviewRebaseGit).style(theme::toolbar_button_style),
+                button("Checkout")
+                    .on_press(Message::CheckoutGitBranch)
+                    .style(theme::toolbar_button_style),
+                button("Create")
+                    .on_press(Message::CreateGitBranch)
+                    .style(theme::accent_button_style),
+                button("Merge prev")
+                    .on_press(Message::PreviewMergeGit)
+                    .style(theme::toolbar_button_style),
+                button("Rebase prev")
+                    .on_press(Message::PreviewRebaseGit)
+                    .style(theme::toolbar_button_style),
             ]
             .spacing(4),
         );

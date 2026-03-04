@@ -44,7 +44,8 @@ impl ForgeCode {
             }
             CommandId::GrowPrimary => {
                 self.editors.primary_weight = (self.editors.primary_weight + 1).min(9);
-                self.editors.secondary_weight = self.editors.secondary_weight.saturating_sub(1).max(1);
+                self.editors.secondary_weight =
+                    self.editors.secondary_weight.saturating_sub(1).max(1);
             }
             CommandId::GrowSecondary => {
                 self.editors.secondary_weight = (self.editors.secondary_weight + 1).min(9);

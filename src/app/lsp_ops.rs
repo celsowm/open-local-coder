@@ -1,3 +1,5 @@
+use std::time::{Duration, Instant};
+
 use super::*;
 
 impl ForgeCode {
@@ -19,37 +21,53 @@ impl ForgeCode {
             return;
         }
 
-        let Some(key) = lsp_client::server_label_for_path(&path).map(str::to_string) else {
+        let Some(kind) = lsp_client::language_kind(&path) else {
             self.status = "No language server is configured for the focused file.".into();
             return;
         };
 
+        let ready = if let Some(existing) = self.toolchain_state.get(kind) {
+            existing.clone()
+        } else {
+            self.status = format!("Setting up {} language tools...", lsp_toolchain::language_name(kind));
+            match lsp_toolchain::ensure_toolchain(kind, &self.settings) {
+                Ok(ready) => {
+                    self.toolchain_state.set(kind, ready.clone());
+                    ready
+                }
+                Err(error) => {
+                    self.status = format!("LSP setup failed, using local diagnostics. {error}");
+                    self.present_focused_diagnostics();
+                    return;
+                }
+            }
+        };
+
+        let key = ready.descriptor.display_name.to_string();
         if self.lsp_clients.contains_key(&key) {
             self.status = format!("{key} is already connected.");
             self.refresh_live_diagnostics();
             return;
         }
 
-        match LanguageServerClient::start(&self.workspace_root, &path) {
+        match LanguageServerClient::start(&self.workspace_root, &path, &ready) {
             Ok((client, panel)) => {
                 let server_name = client.server_label.clone();
                 self.lsp_clients.insert(key, client);
                 self.lsp_panel = panel;
-                self.status = format!("{server_name} connected.");
+                self.status = format!("LSP ready: {server_name}");
                 self.refresh_live_diagnostics();
             }
             Err(error) => {
                 self.lsp_panel = LspPanelState {
                     connected: false,
-                    server_label: lsp_client::server_label_for_path(&path)
-                        .unwrap_or("language-server")
-                        .to_string(),
+                    server_label: ready.descriptor.display_name.to_string(),
                     notes: vec![error.clone()],
                     hover_preview: None,
                     definition_preview: None,
                     diagnostics: Vec::new(),
                 };
-                self.status = error;
+                self.status = format!("LSP setup failed, using local diagnostics. {error}");
             }
         }
     }
@@ -103,7 +121,7 @@ impl ForgeCode {
         };
 
         let Some(client) = self.lsp_clients.get_mut(&key) else {
-            self.status = "Connect the language server for this file first.".into();
+            self.status = "Language server not connected yet for this file.".into();
             return;
         };
 
@@ -152,7 +170,7 @@ impl ForgeCode {
         };
 
         let Some(client) = self.lsp_clients.get_mut(&key) else {
-            self.status = "Connect the language server for this file first.".into();
+            self.status = "Language server not connected yet for this file.".into();
             return;
         };
 
@@ -229,6 +247,144 @@ impl ForgeCode {
         }
     }
 
+    pub(super) fn schedule_auto_lsp_bootstrap(&mut self) -> Task<Message> {
+        if !self.auto_lsp_enabled {
+            return Task::none();
+        }
+
+        let Some(path) = self
+            .focused_tab()
+            .map(|tab| tab.resolved_path(&self.workspace_root))
+        else {
+            return Task::none();
+        };
+
+        let Some(kind) = lsp_client::language_kind(&path) else {
+            return Task::none();
+        };
+
+        if self.active_lsp_matches_focused_tab() {
+            return Task::none();
+        }
+
+        if self.pending_toolchain_jobs.contains(&kind) {
+            return Task::none();
+        }
+
+        if let Some(next_try) = self.toolchain_retry_after.get(&kind) {
+            if Instant::now() < *next_try {
+                return Task::none();
+            }
+        }
+
+        if self.toolchain_state.get(kind).is_some() {
+            return Task::done(Message::AutoLspConnectRequested(path));
+        }
+
+        Task::done(Message::ToolchainEnsureRequested(kind))
+    }
+
+    pub(super) fn handle_toolchain_requested(&mut self, kind: LanguageKind) -> Task<Message> {
+        if self.pending_toolchain_jobs.contains(&kind) {
+            return Task::none();
+        }
+
+        self.pending_toolchain_jobs.insert(kind);
+        self.status = format!(
+            "Setting up {} language tools...",
+            lsp_toolchain::language_name(kind)
+        );
+
+        let settings = self.settings.clone();
+        Task::perform(
+            async move {
+                let (tx, rx) = iced::futures::channel::oneshot::channel();
+                std::thread::spawn(move || {
+                    let result = lsp_toolchain::ensure_toolchain(kind, &settings);
+                    let _ = tx.send(result);
+                });
+                rx.await.unwrap_or_else(|_| Err("toolchain task failed".to_string()))
+            },
+            move |result| Message::ToolchainEnsureReady { kind, result },
+        )
+    }
+
+    pub(super) fn handle_toolchain_ready(
+        &mut self,
+        kind: LanguageKind,
+        result: Result<ToolchainReady, String>,
+    ) -> Task<Message> {
+        self.pending_toolchain_jobs.remove(&kind);
+
+        match result {
+            Ok(ready) => {
+                self.toolchain_retry_after.remove(&kind);
+                self.toolchain_state.set(kind, ready.clone());
+                self.status = format!("{} tools ready.", ready.descriptor.display_name);
+
+                let Some(path) = self
+                    .focused_tab()
+                    .map(|tab| tab.resolved_path(&self.workspace_root))
+                else {
+                    return Task::none();
+                };
+
+                if lsp_client::language_kind(&path) == Some(kind) {
+                    return Task::done(Message::AutoLspConnectRequested(path));
+                }
+
+                Task::none()
+            }
+            Err(error) => {
+                self.toolchain_retry_after
+                    .insert(kind, Instant::now() + Duration::from_secs(15));
+                self.status = format!("LSP setup failed, using local diagnostics. {error}");
+                self.lsp_panel.notes.push(format!(
+                    "{} setup failed: {error}",
+                    lsp_toolchain::language_name(kind)
+                ));
+                self.present_focused_diagnostics();
+                Task::none()
+            }
+        }
+    }
+
+    pub(super) fn auto_connect_lsp_for_path(&mut self, path: PathBuf) -> Task<Message> {
+        let Some(kind) = lsp_client::language_kind(&path) else {
+            return Task::none();
+        };
+
+        let Some(ready) = self.toolchain_state.get(kind).cloned() else {
+            return Task::done(Message::ToolchainEnsureRequested(kind));
+        };
+
+        let key = ready.descriptor.display_name.to_string();
+        if self.lsp_clients.contains_key(&key) {
+            self.refresh_live_diagnostics();
+            return Task::done(Message::AutoLspConnectResult {
+                key,
+                result: Ok("already connected".to_string()),
+            });
+        }
+
+        match LanguageServerClient::start(&self.workspace_root, &path, &ready) {
+            Ok((client, panel)) => {
+                let label = client.server_label.clone();
+                self.lsp_clients.insert(key.clone(), client);
+                self.lsp_panel = panel;
+                self.refresh_live_diagnostics();
+                Task::done(Message::AutoLspConnectResult {
+                    key,
+                    result: Ok(format!("LSP ready: {label}")),
+                })
+            }
+            Err(error) => {
+                self.present_focused_diagnostics();
+                Task::done(Message::AutoLspConnectResult { key, result: Err(error) })
+            }
+        }
+    }
+
     pub(super) fn focused_tab_uses_rust_tooling(&self) -> bool {
         self.focused_tab()
             .map(|tab| tab.resolved_path(&self.workspace_root))
@@ -263,7 +419,10 @@ impl ForgeCode {
             return tab.analysis.hints.clone();
         }
 
-        vec![format!("{} has no local diagnostics.", tab.analysis.language_label)]
+        vec![format!(
+            "{} has no local diagnostics.",
+            tab.analysis.language_label
+        )]
     }
 
     pub(super) fn present_focused_diagnostics(&mut self) {
@@ -282,11 +441,12 @@ impl ForgeCode {
 
         self.lsp_panel.connected = false;
         self.lsp_panel.server_label = "local parser".to_string();
-        self.lsp_panel.diagnostics = if self.focused_tab_uses_rust_tooling() && !self.cargo_fallback.is_empty() {
-            self.cargo_fallback.clone()
-        } else {
-            self.focused_tab_local_diagnostics()
-        };
+        self.lsp_panel.diagnostics =
+            if self.focused_tab_uses_rust_tooling() && !self.cargo_fallback.is_empty() {
+                self.cargo_fallback.clone()
+            } else {
+                self.focused_tab_local_diagnostics()
+            };
     }
 
     pub(super) fn refresh_open_tab_diagnostic_spans(&mut self) {

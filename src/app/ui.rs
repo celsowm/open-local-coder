@@ -2,13 +2,18 @@ use super::*;
 
 impl ForgeCode {
     pub(super) fn view(&self) -> Element<'_, Message> {
-        let top_bar = menu_bar::view(self.open_menu, self.recent_menu_open, &self.recent_workspaces);
+        let top_bar = menu_bar::view(
+            self.open_menu,
+            self.recent_menu_open,
+            &self.recent_workspaces,
+        );
         let utility_bar = self.utility_strip();
 
         let sidebar = match self.active_panel {
             ActivityPanel::Explorer => self.explorer.view(),
             ActivityPanel::Search => {
-                let results = workspace::search_files(&self.explorer.roots, &self.sidebar_search_query, 200);
+                let results =
+                    workspace::search_files(&self.explorer.roots, &self.sidebar_search_query, 200);
                 search_panel::view(&self.sidebar_search_query, results)
             }
             ActivityPanel::SourceControl => self.source_control_view(),
@@ -34,36 +39,49 @@ impl ForgeCode {
             container(text("")).height(Length::Shrink).into()
         };
 
-        let lsp_label = if self.lsp_panel.connected { "LSP" } else { "LSP offline" };
+        let lsp_label = if self.lsp_panel.connected {
+            "LSP"
+        } else {
+            "LSP offline"
+        };
         let branch_label = if self.git_panel.repo_found {
             format!(" {}", self.git_panel.branch_name)
         } else {
             "no git".to_string()
         };
         let workspace_label = if self.workspace.folders.len() > 1 {
-            format!("{} ({} roots)", self.workspace.display_name, self.workspace.folders.len())
+            format!(
+                "{} ({} roots)",
+                self.workspace.display_name,
+                self.workspace.folders.len()
+            )
         } else {
             self.workspace.display_name.clone()
         };
-        let status_bar = container(
-            row![
-                text(workspace_label).size(13),
-                text("  │  ").size(13),
-                text(branch_label).size(13),
-                text("  │  ").size(13),
-                text(lsp_label).size(13),
-                text("  │  ").size(13),
-                text(self.editors.active_status_label(self.git_panel.repo_found, &self.git_panel.branch_name)).size(13),
-                text("  │  ").size(13),
-                text(self.editors.find_status_text()).size(13),
-                text("  │  ").size(13),
-                text(&self.status).size(13),
-            ]
-            .spacing(0)
-        )
-        .padding([5, 12])
-        .style(theme::status_bar_style)
-        .width(Length::Fill);
+        let status_bar =
+            container(
+                row![
+                    text(workspace_label).size(13),
+                    text("  │  ").size(13),
+                    text(branch_label).size(13),
+                    text("  │  ").size(13),
+                    text(lsp_label).size(13),
+                    text("  │  ").size(13),
+                    text(self.editors.active_status_label(
+                        self.git_panel.repo_found,
+                        &self.git_panel.branch_name
+                    ))
+                    .size(13),
+                    text("  │  ").size(13),
+                    text(self.editors.find_status_text()).size(13),
+                    text("  │  ").size(13),
+                    text(&self.status).size(13),
+                ]
+                .spacing(0),
+            )
+            .padding([5, 12])
+            .style(theme::status_bar_style)
+            .width(Length::Fill);
 
         let rest = iced::widget::column![
             utility_bar,
@@ -78,16 +96,11 @@ impl ForgeCode {
             rest.into()
         };
 
-        container(
-            iced::widget::column![
-                top_bar,
-                rest
-            ]
-        )
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .style(theme::app_background_style)
-        .into()
+        container(iced::widget::column![top_bar, rest])
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .style(theme::app_background_style)
+            .into()
     }
 
     pub(super) fn utility_strip(&self) -> Element<'_, Message> {
@@ -103,7 +116,11 @@ impl ForgeCode {
         };
         let primary_path = compact_path(&self.workspace_root, 56);
         let primary_line = if self.workspace.folders.len() > 1 {
-            format!("{} · {} folders", self.workspace.display_name, self.workspace.folders.len())
+            format!(
+                "{} · {} folders",
+                self.workspace.display_name,
+                self.workspace.folders.len()
+            )
         } else {
             self.workspace.display_name.clone()
         };
@@ -119,7 +136,7 @@ impl ForgeCode {
                     ]
                     .spacing(2)
                 )
-                    .width(Length::Fill),
+                .width(Length::Fill),
                 button(
                     row![
                         icon(IconName::FolderOpen, 14.0, theme::palette().text_white),
@@ -145,7 +162,12 @@ impl ForgeCode {
                 button(
                     row![
                         icon(IconName::Terminal, 14.0, theme::palette().text_white),
-                        text(if self.terminal_open { "Hide Terminal" } else { "Show Terminal" }).size(12),
+                        text(if self.terminal_open {
+                            "Hide Terminal"
+                        } else {
+                            "Show Terminal"
+                        })
+                        .size(12),
                     ]
                     .spacing(6)
                     .align_y(Alignment::Center)
@@ -155,7 +177,7 @@ impl ForgeCode {
                 .padding([6, 10]),
             ]
             .spacing(10)
-            .align_y(Alignment::Center)
+            .align_y(Alignment::Center),
         )
         .padding([8, 12])
         .width(Length::Fill)
@@ -168,7 +190,11 @@ impl ForgeCode {
             .padding([6, 12])
             .style(theme::sidebar_header_style)
             .width(Length::Fill);
-        let primary_name = self.workspace.folders.first().map(|folder| folder.name.as_str());
+        let primary_name = self
+            .workspace
+            .folders
+            .first()
+            .map(|folder| folder.name.as_str());
 
         iced::widget::column![
             header,
@@ -192,10 +218,16 @@ impl ForgeCode {
         let term_header = container(
             row![
                 text("TERMINAL · PTY").size(13),
-                button("Restart").on_press(Message::RestartTerminal).style(theme::toolbar_button_style).padding([4, 10]),
-                button("Clear").on_press(Message::ClearTerminal).style(theme::toolbar_button_style).padding([4, 10]),
+                button("Restart")
+                    .on_press(Message::RestartTerminal)
+                    .style(theme::toolbar_button_style)
+                    .padding([4, 10]),
+                button("Clear")
+                    .on_press(Message::ClearTerminal)
+                    .style(theme::toolbar_button_style)
+                    .padding([4, 10]),
             ]
-            .spacing(8)
+            .spacing(8),
         )
         .padding([6, 12])
         .style(theme::panel_header_style)
@@ -213,7 +245,10 @@ impl ForgeCode {
                 .padding([5, 8])
                 .style(theme::text_input_style)
                 .width(Length::Fill),
-            button("Run").on_press(Message::RunTerminalCommand).style(theme::accent_button_style).padding([6, 14]),
+            button("Run")
+                .on_press(Message::RunTerminalCommand)
+                .style(theme::accent_button_style)
+                .padding([6, 14]),
         ]
         .spacing(8)
         .padding([8, 10]);
@@ -224,7 +259,7 @@ impl ForgeCode {
                 scrollable(output).height(Length::Fixed(156.0)),
                 input_row,
             ]
-            .spacing(0)
+            .spacing(0),
         )
         .height(Length::Fixed(240.0))
         .width(Length::Fill)
@@ -248,11 +283,7 @@ impl ForgeCode {
             let detail = command.detail;
             panel = panel.push(
                 button(
-                    row![
-                        text(label).size(14),
-                        text(format!(" — {detail}")).size(12),
-                    ]
-                    .spacing(0)
+                    row![text(label).size(14), text(format!(" — {detail}")).size(12),].spacing(0),
                 )
                 .on_press(Message::ExecutePaletteCommand(command.id))
                 .style(theme::palette_item_style)
@@ -263,8 +294,12 @@ impl ForgeCode {
 
         panel = panel.push(
             row![
-                button("↵ Run first").on_press(Message::RunFirstPaletteCommand).style(theme::accent_button_style),
-                button("✕ Close").on_press(Message::ClosePalette).style(theme::toolbar_button_style),
+                button("↵ Run first")
+                    .on_press(Message::RunFirstPaletteCommand)
+                    .style(theme::accent_button_style),
+                button("✕ Close")
+                    .on_press(Message::ClosePalette)
+                    .style(theme::toolbar_button_style),
             ]
             .spacing(8)
             .padding([6, 0]),

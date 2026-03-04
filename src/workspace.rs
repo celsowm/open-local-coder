@@ -89,7 +89,10 @@ pub fn folder_state(path: PathBuf) -> WorkspaceState {
         kind: WorkspaceKind::Folder,
         display_name: name.clone(),
         source_path: Some(path.clone()),
-        folders: vec![WorkspaceFolder { name, path: path.clone() }],
+        folders: vec![WorkspaceFolder {
+            name,
+            path: path.clone(),
+        }],
         primary_root: path,
     }
 }
@@ -128,14 +131,14 @@ pub fn load_workspace_file(path: &Path) -> Result<(WorkspaceState, Vec<String>),
                     .to_string()
             });
 
-        folders.push(WorkspaceFolder { name, path: resolved });
+        folders.push(WorkspaceFolder {
+            name,
+            path: resolved,
+        });
     }
 
     if folders.is_empty() {
-        return Err(format!(
-            "No valid folders were found in {}",
-            path.display()
-        ));
+        return Err(format!("No valid folders were found in {}", path.display()));
     }
 
     let display_name = path

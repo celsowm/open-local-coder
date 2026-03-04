@@ -98,7 +98,9 @@ impl DocumentTab {
         let mut spans = vec![Vec::new(); line_count];
 
         for line in lines {
-            let Some((path_text, line_number, column_number)) = parse_short_diagnostic_location(line) else {
+            let Some((path_text, line_number, column_number)) =
+                parse_short_diagnostic_location(line)
+            else {
                 continue;
             };
 
@@ -236,7 +238,9 @@ fn parse_short_diagnostic_location(line: &str) -> Option<(&str, usize, usize)> {
 }
 
 fn normalize_path(path: &Path) -> String {
-    path.to_string_lossy().replace('\\', "/").to_ascii_lowercase()
+    path.to_string_lossy()
+        .replace('\\', "/")
+        .to_ascii_lowercase()
 }
 
 #[cfg(test)]
@@ -256,17 +260,12 @@ mod tests {
     #[test]
     fn diagnostic_spans_cover_the_full_line() {
         let path = PathBuf::from(r"C:\repo\src\main.rs");
-        let mut tab = DocumentTab::from_file(
-            path.clone(),
-            "fn main() {\n    let x = 1\n}\n".to_string(),
-        );
+        let mut tab =
+            DocumentTab::from_file(path.clone(), "fn main() {\n    let x = 1\n}\n".to_string());
 
         tab.refresh_diagnostic_spans(
             Path::new(r"C:\repo"),
-            &[format!(
-                "{}:2:9: error: expected `;`",
-                path.display()
-            )],
+            &[format!("{}:2:9: error: expected `;`", path.display())],
         );
 
         assert_eq!(tab.diagnostic_spans[1], vec![0..13]);

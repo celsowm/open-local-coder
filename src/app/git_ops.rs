@@ -6,7 +6,9 @@ impl ForgeCode {
             .focused_tab()
             .map(|tab| tab.resolved_path(&self.workspace_root));
         let keep_branch = self.git_ui.branch_input.clone();
-        self.git_panel = self.git_service.inspect(&self.workspace_root, focused_path.as_deref());
+        self.git_panel = self
+            .git_service
+            .inspect(&self.workspace_root, focused_path.as_deref());
 
         if keep_branch.trim().is_empty() {
             self.git_ui.branch_input = self.git_panel.branch_name.clone();
@@ -17,7 +19,8 @@ impl ForgeCode {
             self.git_ui.blame_preview = self.git_service.blame_file(&self.workspace_root, path, 10);
         } else {
             self.git_ui.file_log = vec!["Open a tracked file to preview Git history.".to_string()];
-            self.git_ui.blame_preview = vec!["Open a tracked file to preview git blame.".to_string()];
+            self.git_ui.blame_preview =
+                vec!["Open a tracked file to preview git blame.".to_string()];
         }
     }
 
@@ -43,7 +46,10 @@ impl ForgeCode {
     }
 
     pub(super) fn commit_git(&mut self) {
-        match self.git_service.commit_all(&self.workspace_root, &self.git_ui.commit_message) {
+        match self
+            .git_service
+            .commit_all(&self.workspace_root, &self.git_ui.commit_message)
+        {
             Ok(note) => {
                 self.git_ui.commit_message.clear();
                 self.reload_workspace();
@@ -55,7 +61,10 @@ impl ForgeCode {
     }
 
     pub(super) fn checkout_git_branch(&mut self) {
-        match self.git_service.checkout_branch(&self.workspace_root, &self.git_ui.branch_input) {
+        match self
+            .git_service
+            .checkout_branch(&self.workspace_root, &self.git_ui.branch_input)
+        {
             Ok(note) => {
                 self.reload_workspace();
                 self.refresh_git();
@@ -66,7 +75,10 @@ impl ForgeCode {
     }
 
     pub(super) fn create_git_branch(&mut self) {
-        match self.git_service.create_and_checkout_branch(&self.workspace_root, &self.git_ui.branch_input) {
+        match self
+            .git_service
+            .create_and_checkout_branch(&self.workspace_root, &self.git_ui.branch_input)
+        {
             Ok(note) => {
                 self.reload_workspace();
                 self.refresh_git();
@@ -121,7 +133,10 @@ impl ForgeCode {
             return;
         };
 
-        match self.git_service.discard_path_changes(&self.workspace_root, &path) {
+        match self
+            .git_service
+            .discard_path_changes(&self.workspace_root, &path)
+        {
             Ok(note) => {
                 if path.exists() {
                     if let Ok(source) = fs::read_to_string(&path) {
@@ -144,7 +159,10 @@ impl ForgeCode {
     }
 
     pub(super) fn preview_merge_git(&mut self) {
-        match self.git_service.merge_preview(&self.workspace_root, &self.git_ui.branch_input, 12) {
+        match self
+            .git_service
+            .merge_preview(&self.workspace_root, &self.git_ui.branch_input, 12)
+        {
             Ok(lines) => {
                 self.git_ui.merge_preview = lines;
                 self.status = "Git merge preview refreshed.".into();
@@ -157,7 +175,10 @@ impl ForgeCode {
     }
 
     pub(super) fn preview_rebase_git(&mut self) {
-        match self.git_service.rebase_preview(&self.workspace_root, &self.git_ui.branch_input, 12) {
+        match self
+            .git_service
+            .rebase_preview(&self.workspace_root, &self.git_ui.branch_input, 12)
+        {
             Ok(lines) => {
                 self.git_ui.rebase_preview = lines;
                 self.status = "Git rebase preview refreshed.".into();
@@ -170,7 +191,10 @@ impl ForgeCode {
     }
 
     pub(super) fn stash_save_git(&mut self) {
-        match self.git_service.stash_save(&self.workspace_root, &self.git_ui.stash_message, true) {
+        match self
+            .git_service
+            .stash_save(&self.workspace_root, &self.git_ui.stash_message, true)
+        {
             Ok(note) => {
                 self.git_ui.stash_message.clear();
                 self.reload_workspace();
@@ -230,7 +254,10 @@ impl ForgeCode {
     }
 
     pub(super) fn cherry_pick_git(&mut self) {
-        match self.git_service.cherry_pick(&self.workspace_root, &self.git_ui.cherry_pick) {
+        match self
+            .git_service
+            .cherry_pick(&self.workspace_root, &self.git_ui.cherry_pick)
+        {
             Ok(note) => {
                 self.git_ui.cherry_pick.clear();
                 self.reload_workspace();

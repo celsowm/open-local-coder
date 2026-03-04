@@ -70,11 +70,8 @@ impl HighlighterTrait for ErrorHighlighter {
             })
             .collect();
 
-        let error_ranges: Vec<Range<usize>> = self
-            .errors
-            .get(line_index)
-            .cloned()
-            .unwrap_or_default();
+        let error_ranges: Vec<Range<usize>> =
+            self.errors.get(line_index).cloned().unwrap_or_default();
 
         if error_ranges.is_empty() {
             return Box::new(
@@ -142,9 +139,7 @@ fn merge_spans(
 
         if is_error {
             out.push((sub, ErrorHighlight::Error));
-        } else if let Some((_, snap)) =
-            syntax.iter().find(|(r, _)| r.start <= lo && hi <= r.end)
-        {
+        } else if let Some((_, snap)) = syntax.iter().find(|(r, _)| r.start <= lo && hi <= r.end) {
             out.push((sub, ErrorHighlight::Syntax(snap.clone())));
         }
     }

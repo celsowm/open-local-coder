@@ -141,10 +141,7 @@ fn grammar_load_error(language: SupportedLanguage) -> SyntaxReport {
     SyntaxReport {
         language_label: language.label().to_string(),
         symbols: Vec::new(),
-        diagnostics: vec![format!(
-            "Failed to load the {} grammar.",
-            language.label()
-        )],
+        diagnostics: vec![format!("Failed to load the {} grammar.", language.label())],
         hints: Vec::new(),
         node_count: 0,
         tree_depth: 0,
@@ -447,7 +444,10 @@ fn traverse_errors(
     if node.is_error() || node.is_missing() {
         let start_byte = node.start_byte();
         let start_line = node.start_position().row;
-        let end_line = node.end_position().row.min(per_line.len().saturating_sub(1));
+        let end_line = node
+            .end_position()
+            .row
+            .min(per_line.len().saturating_sub(1));
 
         for line in start_line..=end_line {
             if line >= per_line.len() {
@@ -455,10 +455,7 @@ fn traverse_errors(
             }
 
             let line_start = line_offsets[line];
-            let line_end = line_offsets
-                .get(line + 1)
-                .copied()
-                .unwrap_or(source.len());
+            let line_end = line_offsets.get(line + 1).copied().unwrap_or(source.len());
 
             let mut lo = if line == start_line {
                 start_byte.saturating_sub(line_start)

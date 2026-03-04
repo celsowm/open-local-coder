@@ -30,13 +30,28 @@ pub trait GitService {
     fn stage_path(&self, root: &Path, path: &Path) -> Result<String, String>;
     fn unstage_path(&self, root: &Path, path: &Path) -> Result<String, String>;
     fn discard_path_changes(&self, root: &Path, path: &Path) -> Result<String, String>;
-    fn stash_save(&self, root: &Path, message: &str, include_untracked: bool) -> Result<String, String>;
+    fn stash_save(
+        &self,
+        root: &Path,
+        message: &str,
+        include_untracked: bool,
+    ) -> Result<String, String>;
     fn stash_pop(&self, root: &Path, index: usize) -> Result<String, String>;
     fn stash_apply(&self, root: &Path, index: usize) -> Result<String, String>;
     fn stash_drop(&self, root: &Path, index: usize) -> Result<String, String>;
     fn cherry_pick(&self, root: &Path, commit: &str) -> Result<String, String>;
-    fn merge_preview(&self, root: &Path, branch_name: &str, limit: usize) -> Result<Vec<String>, String>;
-    fn rebase_preview(&self, root: &Path, onto_branch: &str, limit: usize) -> Result<Vec<String>, String>;
+    fn merge_preview(
+        &self,
+        root: &Path,
+        branch_name: &str,
+        limit: usize,
+    ) -> Result<Vec<String>, String>;
+    fn rebase_preview(
+        &self,
+        root: &Path,
+        onto_branch: &str,
+        limit: usize,
+    ) -> Result<Vec<String>, String>;
     fn file_history(&self, root: &Path, path: &Path, limit: usize) -> Vec<String>;
     fn blame_file(&self, root: &Path, path: &Path, max_lines: usize) -> Vec<String>;
 }
@@ -71,7 +86,12 @@ impl GitService for RealGitService {
     fn discard_path_changes(&self, root: &Path, path: &Path) -> Result<String, String> {
         discard_path_changes(root, path)
     }
-    fn stash_save(&self, root: &Path, message: &str, include_untracked: bool) -> Result<String, String> {
+    fn stash_save(
+        &self,
+        root: &Path,
+        message: &str,
+        include_untracked: bool,
+    ) -> Result<String, String> {
         stash_save(root, message, include_untracked)
     }
     fn stash_pop(&self, root: &Path, index: usize) -> Result<String, String> {
@@ -86,10 +106,20 @@ impl GitService for RealGitService {
     fn cherry_pick(&self, root: &Path, commit: &str) -> Result<String, String> {
         cherry_pick(root, commit)
     }
-    fn merge_preview(&self, root: &Path, branch_name: &str, limit: usize) -> Result<Vec<String>, String> {
+    fn merge_preview(
+        &self,
+        root: &Path,
+        branch_name: &str,
+        limit: usize,
+    ) -> Result<Vec<String>, String> {
         merge_preview(root, branch_name, limit)
     }
-    fn rebase_preview(&self, root: &Path, onto_branch: &str, limit: usize) -> Result<Vec<String>, String> {
+    fn rebase_preview(
+        &self,
+        root: &Path,
+        onto_branch: &str,
+        limit: usize,
+    ) -> Result<Vec<String>, String> {
         rebase_preview(root, onto_branch, limit)
     }
     fn file_history(&self, root: &Path, path: &Path, limit: usize) -> Vec<String> {
@@ -790,7 +820,6 @@ fn list_local_branches_from_repo(repo: &Repository) -> Vec<String> {
     branches.sort();
     branches
 }
-
 
 fn is_staged(status: Status) -> bool {
     status.contains(Status::INDEX_NEW)

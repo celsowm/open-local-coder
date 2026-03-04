@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -20,7 +20,9 @@ use crate::editor::DocumentTab;
 use crate::editor::EditorPane;
 use crate::git_panel::{self, GitPanelState};
 use crate::lsp_client::{self, LanguageServerClient, LspPanelState};
+use crate::lsp_toolchain::{self, LanguageKind, ToolchainReady, ToolchainState};
 use crate::palette::{self, CommandId};
+use crate::settings::{self, AppSettings};
 use crate::terminal_pty::TerminalState;
 use crate::theme;
 use crate::workspace;
@@ -30,6 +32,9 @@ mod editor_ops;
 mod git_ops;
 mod lsp_ops;
 mod ui;
+mod update_editor;
+mod update_git;
+mod update_ui;
 mod workspace_ops;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -134,6 +139,16 @@ pub enum Message {
     OpenRecentWorkspace(usize),
     DebounceTick,
     CargoCheckReady(Vec<String>),
+    ToolchainEnsureRequested(LanguageKind),
+    ToolchainEnsureReady {
+        kind: LanguageKind,
+        result: Result<ToolchainReady, String>,
+    },
+    AutoLspConnectRequested(PathBuf),
+    AutoLspConnectResult {
+        key: String,
+        result: Result<String, String>,
+    },
     GitStatusReady(GitPanelState),
     #[allow(dead_code)]
     LspDiagnosticsReady(Vec<String>),
@@ -150,6 +165,7 @@ pub struct ForgeCode {
     terminal: TerminalState,
     lsp_panel: LspPanelState,
     lsp_clients: HashMap<String, LanguageServerClient>,
+    toolchain_state: ToolchainState,
     cargo_fallback: Vec<String>,
     git_service: Box<dyn crate::git_panel::GitService>,
     git_panel: GitPanelState,
@@ -164,6 +180,10 @@ pub struct ForgeCode {
     sidebar_search_query: String,
     editor_find_visible: bool,
     analysis_pending: bool,
+    settings: AppSettings,
+    auto_lsp_enabled: bool,
+    pending_toolchain_jobs: HashSet<LanguageKind>,
+    toolchain_retry_after: HashMap<LanguageKind, Instant>,
     bg_cargo_running: bool,
     bg_git_running: bool,
     bg_lsp_running: bool,
@@ -171,9 +191,11 @@ pub struct ForgeCode {
 
 impl Default for ForgeCode {
     fn default() -> Self {
+        let settings = settings::load_settings();
         let workspace = crate::workspace::default_state();
         let workspace_root = workspace.primary_root.clone();
-        let git_service: Box<dyn crate::git_panel::GitService> = Box::new(crate::git_panel::RealGitService);
+        let git_service: Box<dyn crate::git_panel::GitService> =
+            Box::new(crate::git_panel::RealGitService);
         let git_panel = git_service.inspect(&workspace_root, None);
 
         Self {
@@ -185,6 +207,7 @@ impl Default for ForgeCode {
             terminal: TerminalState::default(),
             lsp_panel: LspPanelState::default(),
             lsp_clients: HashMap::new(),
+            toolchain_state: ToolchainState::default(),
             cargo_fallback: Vec::new(),
             git_service,
             git_panel,
@@ -199,6 +222,10 @@ impl Default for ForgeCode {
             sidebar_search_query: String::new(),
             editor_find_visible: false,
             analysis_pending: false,
+            auto_lsp_enabled: settings.auto_lsp_enabled,
+            settings,
+            pending_toolchain_jobs: HashSet::new(),
+            toolchain_retry_after: HashMap::new(),
             bg_cargo_running: false,
             bg_git_running: false,
             bg_lsp_running: false,
@@ -216,18 +243,21 @@ pub fn view(state: &ForgeCode) -> Element<'_, Message> {
 
 pub fn subscription(_state: &ForgeCode) -> Subscription<Message> {
     Subscription::run(|| {
-        iced::stream::channel(1, |mut output: iced::futures::channel::mpsc::Sender<Message>| async move {
-            use iced::futures::SinkExt;
-            loop {
-                let (tx, rx) = iced::futures::channel::oneshot::channel::<()>();
-                std::thread::spawn(move || {
-                    std::thread::sleep(Duration::from_millis(300));
-                    let _ = tx.send(());
-                });
-                let _ = rx.await;
-                let _ = output.send(Message::DebounceTick).await;
-            }
-        })
+        iced::stream::channel(
+            1,
+            |mut output: iced::futures::channel::mpsc::Sender<Message>| async move {
+                use iced::futures::SinkExt;
+                loop {
+                    let (tx, rx) = iced::futures::channel::oneshot::channel::<()>();
+                    std::thread::spawn(move || {
+                        std::thread::sleep(Duration::from_millis(300));
+                        let _ = tx.send(());
+                    });
+                    let _ = rx.await;
+                    let _ = output.send(Message::DebounceTick).await;
+                }
+            },
+        )
     })
 }
 
@@ -241,274 +271,46 @@ impl ForgeCode {
         }
 
         match message {
-            Message::ExplorerFilterChanged(value) => self.explorer.filter = value,
-            Message::SidebarSearchQueryChanged(value) => self.sidebar_search_query = value,
-            Message::OpenFile(path) => self.open_file(path),
-            Message::ActivateTab(index) => {
-                self.assign_focused_tab(index);
-                self.refresh_git();
-                self.refresh_live_diagnostics();
-                if let Some(tab) = self.editors.tabs.get(index) {
-                    self.status = format!(
-                        "Assigned {} to the {} pane.",
-                        tab.title,
-                        self.editors.focused_pane.label()
-                    );
-                }
-            }
-            Message::CloseTab(index) => self.close_tab(index),
-            Message::FocusPane(pane) => {
-                self.editors.focused_pane = if pane == EditorPane::Secondary && !self.editors.split_open {
-                    EditorPane::Primary
-                } else {
-                    pane
-                };
-
-                self.refresh_git();
-                self.refresh_live_diagnostics();
-                self.status = format!("Focused {} pane.", self.editors.focused_pane.label());
-            }
-            Message::ToggleSplit => {
-                self.editors.split_open = !self.editors.split_open;
-                if self.editors.split_open {
-                    if self.editors.secondary_tab.is_none() {
-                        self.editors.secondary_tab = self.editors.primary_tab;
-                    }
-                    self.status = "Split editor opened.".to_string();
-                } else {
-                    self.editors.focused_pane = EditorPane::Primary;
-                    self.status = "Split editor closed.".to_string();
-                }
-            }
-            Message::WidenPrimary => {
-                self.editors.primary_weight = (self.editors.primary_weight + 1).min(9);
-                self.editors.secondary_weight = self.editors.secondary_weight.saturating_sub(1).max(1);
-                self.status = format!(
-                    "Split ratio: {}:{}",
-                    self.editors.primary_weight, self.editors.secondary_weight
-                );
-            }
-            Message::WidenSecondary => {
-                self.editors.secondary_weight = (self.editors.secondary_weight + 1).min(9);
-                self.editors.primary_weight = self.editors.primary_weight.saturating_sub(1).max(1);
-                self.status = format!(
-                    "Split ratio: {}:{}",
-                    self.editors.primary_weight, self.editors.secondary_weight
-                );
-            }
-            Message::ToggleTerminal => {
-                self.terminal_open = !self.terminal_open;
-                self.status = if self.terminal_open {
-                    "Terminal opened.".into()
-                } else {
-                    "Terminal hidden.".into()
-                };
-            }
-            Message::FindQueryChanged(value) => {
-                self.editors.find_query = value;
-                if self.editors.find_query.trim().is_empty() {
-                    self.editors.find_index = 0;
-                    self.status = "Search cleared.".into();
-                } else {
-                    let last = self
-                        .focused_tab()
-                        .map(|tab| tab.search_hits(&self.editors.find_query).len().saturating_sub(1))
-                        .unwrap_or(0);
-                    self.editors.find_index = last;
-                    self.status = self.editors.move_search(SearchDirection::Forward);
-                }
-            }
-            Message::FindNext => self.status = self.editors.move_search(SearchDirection::Forward),
-            Message::FindPrevious => self.status = self.editors.move_search(SearchDirection::Backward),
-            Message::ToggleEditorFind => {
-                self.editor_find_visible = !self.editor_find_visible;
-                self.status = if self.editor_find_visible {
-                    "Find in file opened.".into()
-                } else {
-                    "Find in file closed.".into()
-                };
-            }
-            Message::EditorAction(pane, action) => {
-                if let Some(index) = self.editors.tab_index_for_pane(pane) {
-                    if let Some(tab) = self.editors.tabs.get_mut(index) {
-                        tab.content.perform(action);
-                        tab.dirty = true;
-                        tab.last_edit = Some(Instant::now());
-                        tab.clear_diagnostic_spans();
-                        self.analysis_pending = true;
-                    }
-
-                    self.editors.focused_pane = if pane == EditorPane::Secondary && !self.editors.split_open {
-                        EditorPane::Primary
-                    } else {
-                        pane
-                    };
-                }
-            }
-            Message::TogglePalette => {
-                self.palette_open = !self.palette_open;
-                if self.palette_open {
-                    self.palette_query.clear();
-                }
-                self.status = if self.palette_open {
-                    "Command palette opened.".into()
-                } else {
-                    "Command palette closed.".into()
-                };
-            }
-            Message::ClosePalette => {
-                self.palette_open = false;
-                self.status = "Command palette closed.".into();
-            }
-            Message::PaletteQueryChanged(value) => self.palette_query = value,
-            Message::RunFirstPaletteCommand => {
-                let matches = self.palette_matches();
-                if let Some(command) = matches.first() {
-                    let id = command.id;
-                    self.execute_command(id);
-                    self.palette_open = false;
-                    self.palette_query.clear();
-                } else {
-                    self.status = "No command matched the palette query.".into();
-                }
-            }
-            Message::ExecutePaletteCommand(id) => {
-                self.execute_command(id);
-                self.palette_open = false;
-                self.palette_query.clear();
-            }
-            Message::TerminalInputChanged(value) => self.terminal.set_input(value),
-            Message::RunTerminalCommand => {
-                self.terminal.run_current(&self.workspace_root);
-                self.status = "PTY command sent.".into();
-                self.reload_workspace();
-                self.refresh_git();
-            }
-            Message::ClearTerminal => {
-                self.terminal.clear();
-                self.status = "Terminal output cleared.".into();
-            }
-            Message::RestartTerminal => {
-                self.terminal.restart(&self.workspace_root);
-                self.status = "PTY terminal restarted.".into();
-            }
-            Message::RefreshGit => {
-                self.refresh_git();
-                self.status = "Git status refreshed.".into();
-            }
-            Message::GitCommitMessageChanged(value) => self.git_ui.commit_message = value,
-            Message::GitBranchInputChanged(value) => self.git_ui.branch_input = value,
-            Message::StageAllGit => self.stage_all_git(),
-            Message::UnstageAllGit => self.unstage_all_git(),
-            Message::CommitGit => self.commit_git(),
-            Message::CheckoutGitBranch => self.checkout_git_branch(),
-            Message::CreateGitBranch => self.create_git_branch(),
-            Message::StageFocusedGit => self.stage_focused_git(),
-            Message::UnstageFocusedGit => self.unstage_focused_git(),
-            Message::DiscardFocusedGit => self.discard_focused_git(),
-            Message::PreviewMergeGit => self.preview_merge_git(),
-            Message::PreviewRebaseGit => self.preview_rebase_git(),
-            Message::OpenGitItem(path) => {
-                self.git_ui.selected_path = Some(path.clone());
-                self.open_file(path);
-                self.refresh_git();
-            }
-            Message::OpenGitConflict(path) => {
-                self.git_ui.selected_path = Some(path.clone());
-                self.open_file(path.clone());
-                if let Some(repo_root) = self.git_panel.repo_root.clone() {
-                    if let Ok(rel) = path.strip_prefix(&repo_root) {
-                        self.git_ui.conflict_preview =
-                            git_panel::conflict_preview(&self.workspace_root, rel, 120);
-                    }
-                }
-                self.refresh_git();
-            }
-            Message::SelectStash(index) => {
-                self.git_ui.selected_stash = Some(index);
-                self.status = format!("Selected stash@{{{index}}}.");
-            }
-            Message::GitStashMessageChanged(value) => self.git_ui.stash_message = value,
-            Message::GitCherryPickChanged(value) => self.git_ui.cherry_pick = value,
-            Message::StashSave => self.stash_save_git(),
-            Message::StashPop => self.stash_pop_git(),
-            Message::StashApply => self.stash_apply_git(),
-            Message::StashDrop => self.stash_drop_git(),
-            Message::CherryPick => self.cherry_pick_git(),
-            Message::OpenMenu(menu) => {
-                self.recent_menu_open = false;
-                self.open_menu = if self.open_menu == Some(menu) {
-                    None
-                } else {
-                    Some(menu)
-                };
-            }
-            Message::CloseMenu => {
-                self.open_menu = None;
-                self.recent_menu_open = false;
-            }
-            Message::ToggleRecentMenu => {
-                if self.open_menu == Some(TopMenu::File) {
-                    self.recent_menu_open = !self.recent_menu_open;
-                }
-            }
-            Message::RunMenuAction(action) => self.run_menu_action(action),
-            Message::SelectActivityPanel(panel) => {
-                self.active_panel = panel;
-                self.status = match panel {
-                    ActivityPanel::Explorer => "Explorer focused.".into(),
-                    ActivityPanel::Search => "Search focused.".into(),
-                    ActivityPanel::SourceControl => "Source Control focused.".into(),
-                };
-            }
-            Message::OpenRecentWorkspace(index) => self.open_recent_workspace(index),
-            Message::DebounceTick => {
-                const DEBOUNCE: Duration = Duration::from_millis(300);
-                let now = Instant::now();
-
-                if self.analysis_pending {
-                    let should_run = self.editors.focused_tab_index()
-                        .and_then(|i| self.editors.tabs.get(i))
-                        .and_then(|tab| tab.last_edit)
-                        .map(|t| now.duration_since(t) >= DEBOUNCE)
-                        .unwrap_or(false);
-
-                    if should_run {
-                        self.analysis_pending = false;
-                        if let Some(index) = self.editors.focused_tab_index() {
-                            if let Some(tab) = self.editors.tabs.get_mut(index) {
-                                tab.refresh_analysis();
-                            }
-                        }
-                        self.present_focused_diagnostics();
-                        self.editors.update_search_status();
-                        return self.spawn_background_tasks();
-                    }
-                }
-            }
-            Message::CargoCheckReady(lines) => {
-                self.bg_cargo_running = false;
-                self.cargo_fallback = lines;
-                self.refresh_open_tab_diagnostic_spans();
-                self.present_focused_diagnostics();
-                self.status = "Background diagnostics ready.".into();
-            }
-            Message::GitStatusReady(panel) => {
-                self.bg_git_running = false;
-                let keep_branch = self.git_ui.branch_input.clone();
-                self.git_panel = panel;
-                if keep_branch.trim().is_empty() {
-                    self.git_ui.branch_input = self.git_panel.branch_name.clone();
-                }
-                self.status = "Git status updated.".into();
-            }
-            Message::LspDiagnosticsReady(items) => {
-                self.bg_lsp_running = false;
-                self.lsp_panel.diagnostics = items;
-                lsp_client::enrich_with_fallback(&mut self.lsp_panel, &self.cargo_fallback);
-                self.status = "LSP diagnostics ready.".into();
-            }
+            Message::RefreshGit
+            | Message::GitCommitMessageChanged(_)
+            | Message::GitBranchInputChanged(_)
+            | Message::StageAllGit
+            | Message::UnstageAllGit
+            | Message::CommitGit
+            | Message::CheckoutGitBranch
+            | Message::CreateGitBranch
+            | Message::StageFocusedGit
+            | Message::UnstageFocusedGit
+            | Message::DiscardFocusedGit
+            | Message::PreviewMergeGit
+            | Message::PreviewRebaseGit
+            | Message::OpenGitItem(_)
+            | Message::OpenGitConflict(_)
+            | Message::SelectStash(_)
+            | Message::GitStashMessageChanged(_)
+            | Message::GitCherryPickChanged(_)
+            | Message::StashSave
+            | Message::StashPop
+            | Message::StashApply
+            | Message::StashDrop
+            | Message::CherryPick
+            | Message::GitStatusReady(_) => self.handle_git_message(message),
+            Message::ToggleTerminal
+            | Message::TogglePalette
+            | Message::ClosePalette
+            | Message::PaletteQueryChanged(_)
+            | Message::RunFirstPaletteCommand
+            | Message::ExecutePaletteCommand(_)
+            | Message::TerminalInputChanged(_)
+            | Message::RunTerminalCommand
+            | Message::ClearTerminal
+            | Message::RestartTerminal
+            | Message::OpenMenu(_)
+            | Message::CloseMenu
+            | Message::ToggleRecentMenu
+            | Message::RunMenuAction(_)
+            | Message::SelectActivityPanel(_) => self.handle_ui_message(message),
+            _ => self.handle_editor_message(message),
         }
-        Task::none()
     }
 }
